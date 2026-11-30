@@ -29,6 +29,7 @@ user turns it on in the app; there is still no network permission.
   `display`; capabilities `screen`, `screen.jpeg`, `screen.h264`, `input`;
   error codes `opt_in_required`, `service_disabled`, `consent_required`,
   `no_focus`, `gesture_failed`.
+- `clipboard.set` behind a third switch ("clipboard"), shown in the service's notification while on.
 - New permission: `FOREGROUND_SERVICE_MEDIA_PROJECTION` only.
 
 ## 0.1.3 (2026-11-26)

@@ -52,6 +52,10 @@ public final class Notes {
         String text = sessions > 0
                 ? c.getResources().getQuantityString(R.plurals.note_sessions, sessions, sessions, client)
                 : c.getString(R.string.note_waiting_text);
+        if (OptIns.on(c, OptIns.CLIPBOARD)) {
+            // revision 3: visible while the computer may set the clipboard
+            text = text + " · " + c.getString(R.string.note_clipboard_on);
+        }
         Notification.Builder b = new Notification.Builder(c, CHANNEL_CONNECTION)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)

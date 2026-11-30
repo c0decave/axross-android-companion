@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private TextView state;
     private Switch screenSwitch;
     private Switch controlSwitch;
+    private Switch clipboardSwitch;
     /** refresh() sets the switches: not a change by the user. */
     private boolean refreshing;
 
@@ -109,6 +110,15 @@ public final class MainActivity extends Activity {
             }
         });
         box.addView(controlSwitch);
+        clipboardSwitch = new Switch(this);
+        clipboardSwitch.setText(R.string.optin_clipboard);
+        clipboardSwitch.setPadding(0, pad / 2, 0, 0);
+        clipboardSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (!refreshing) {
+                OptIns.set(this, OptIns.CLIPBOARD, on);
+            }
+        });
+        box.addView(clipboardSwitch);
         TextView controlNote = new TextView(this);
         controlNote.setText(R.string.control_needs_service);
         controlNote.setPadding(0, pad / 4, 0, 0);
@@ -176,6 +186,7 @@ public final class MainActivity extends Activity {
         refreshing = true;
         screenSwitch.setChecked(OptIns.on(this, OptIns.SCREEN));
         controlSwitch.setChecked(OptIns.on(this, OptIns.CONTROL));
+        clipboardSwitch.setChecked(OptIns.on(this, OptIns.CLIPBOARD));
         refreshing = false;
     }
 }

@@ -305,6 +305,11 @@ final class Backend implements Session.Handler {
             default:
                 break;
         }
+        if ("clipboard.set".equals(method)) {
+            setClipboard(((Remote.TextInput) call.value).text);
+            call.ok(Json.obj());
+            return;
+        }
         ControlService control = ControlService.get();
         if (control == null) {
             throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
@@ -332,6 +337,36 @@ final class Backend implements Session.Handler {
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
         }
         call.ok(Json.obj());
+    }
+
+    /**
+     * The phone's clipboard, from the computer (revision 3, the "clipboard"
+     * switch). Marked sensitive so Android's own preview does not show it;
+     * set on the main thread, answered once it is set.
+     */
+    private void setClipboard(String text) throws Exception {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean ok = new java.util.concurrent.atomic.AtomicBoolean();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                android.content.ClipboardManager cm = service.getSystemService(android.content.ClipboardManager.class);
+                android.content.ClipData clip = android.content.ClipData.newPlainText("axross", text);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                    extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+                    clip.getDescription().setExtras(extras);
+                }
+                cm.setPrimaryClip(clip);
+                ok.set(true);
+            } catch (RuntimeException e) {
+                L.w("the clipboard could not be set", e);
+            } finally {
+                done.countDown();
+            }
+        });
+        if (!done.await(5, java.util.concurrent.TimeUnit.SECONDS) || !ok.get()) {
+            throw new RequestException(ErrorCode.INTERNAL, "the clipboard could not be set");
+        }
     }
 
     private Map<String, Object> subscriptions() throws RequestException {

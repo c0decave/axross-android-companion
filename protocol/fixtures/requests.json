@@ -2071,6 +2071,32 @@
       },
       "expect": "bad_request",
       "field": "text"
+    },
+    {
+      "name": "clipboard.set",
+      "method": "clipboard.set",
+      "params": {
+        "text": "copied on the computer"
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "clipboard.set empty",
+      "method": "clipboard.set",
+      "params": {
+        "text": ""
+      },
+      "expect": "bad_request",
+      "field": "text"
+    },
+    {
+      "name": "clipboard.set NUL",
+      "method": "clipboard.set",
+      "params": {
+        "text": "a\u0000"
+      },
+      "expect": "bad_request",
+      "field": "text"
     }
   ]
 }

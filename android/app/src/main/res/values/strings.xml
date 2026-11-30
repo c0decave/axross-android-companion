@@ -63,6 +63,8 @@
     <string name="note_screen_text">axross-android-buddy sees this screen over USB. Stop ends it.</string>
     <string name="note_control_title">Remote control is on</string>
     <string name="note_control_text">The computer can tap, swipe and type on this phone.</string>
+    <string name="optin_clipboard">Let the computer set the clipboard</string>
+    <string name="note_clipboard_on">the computer may set the clipboard</string>
     <string name="stop">Stop</string>
     <string name="turn_off">Turn off</string>
 </resources>

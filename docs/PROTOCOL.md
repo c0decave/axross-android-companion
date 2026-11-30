@@ -812,15 +812,16 @@ fields and a capability it ignores.
 
 **Revision 3 (companion 0.2.0)**, within version 2:
 
-- `hello` and `status`: `"revision": 3`, `optins` (`{"screen", "control"}`:
-  the phone's switches), `accessibility` (`{"enabled"}`) and `display`
-  (`{"width", "height", "density", "rotation"}`); the capabilities `screen`,
-  `screen.jpeg`, `screen.h264` and `input`;
+- `hello` and `status`: `"revision": 3`, `optins` (`{"screen", "control",
+  "clipboard"}`: the phone's switches), `accessibility` (`{"enabled"}`) and
+  `display` (`{"width", "height", "density", "rotation"}`); the
+  capabilities `screen`, `screen.jpeg`, `screen.h264`, `input` and
+  `clipboard.set`;
 - the frame kind MEDIA (`0x03`), from the companion only, only on a
   session that called `screen.start`;
 - the methods `screen.prepare`, `screen.start`, `screen.stop`,
   `screen.keyframe`, `input.tap`, `input.long_press`, `input.swipe`,
-  `input.global`, `input.text`; the events `screen.state`, `screen.format`,
+  `input.global`, `input.text`, `clipboard.set`; the events `screen.state`, `screen.format`,
   `screen.stats`; the error codes `opt_in_required`, `service_disabled`,
   `consent_required`, `no_focus`, `gesture_failed` (section 11);
 - outside the protocol: `ScreenCaptureActivity` (DUMP, like
@@ -838,7 +839,8 @@ Everything in this section is **off** until the phone's user turns it on
 in the app, each part with a switch of its own:
 
 - `screen` - "Share the screen with the computer";
-- `control` - "Let the computer tap, swipe and type".
+- `control` - "Let the computer tap, swipe and type";
+- `clipboard` - "Let the computer set the clipboard".
 
 No method, intent or extra can change a switch (the shell cannot write
 another app's preferences either); `hello` and `status` report them as
@@ -852,7 +854,9 @@ companion shows an ongoing notification with **Stop**; while `control` is
 on and the service enabled, one with **Turn off**.
 
 Every method of this section answers `opt_in_required` (with `data.optin`)
-while its switch is off: `screen.*` needs `screen`, `input.*` `control`.
+while its switch is off: `screen.*` needs `screen`, `input.*` `control`,
+`clipboard.set` `clipboard`. While `clipboard` is on, the service's
+notification says so.
 
 ### The screen stream
 
@@ -932,10 +936,19 @@ A gesture Android cancels answers `gesture_failed`. Key events other than
 the global actions are not possible through accessibility: a client sends
 them with `adb shell input keyevent`.
 
+### Clipboard
+
+`clipboard.set` `{text (1..100000 UTF-16 units, no NUL, no unpaired
+surrogate)}` → `{}` once the phone's clipboard holds it (marked sensitive on
+Android 13+, so the system's preview hides it). A client pastes it with
+`adb shell input keyevent 279` (KEYCODE_PASTE) or lets the user paste.
+Reading the clipboard is not in revision 3: Android 10+ lets only the app
+in front read it.
+
 ### Not in revision 3 (planned)
 
-Reading the screen's UI tree (`ui.tree`, its own switch `read`), the
-clipboard both ways (`clipboard.*`, switch `clipboard`) and the CA
+Reading the screen's UI tree (`ui.tree`, its own switch `read`), reading
+the clipboard (`clipboard.get`, the event `clipboard.changed`) and the CA
 certificate list (`certs.list`) are designed in axross-android-buddy's
 SPEC (section 5) and come in a later revision; their capabilities are not
 in `hello` until then.

@@ -17,6 +17,7 @@ import java.util.Map;
 final class OptIns {
     static final String SCREEN = "screen";
     static final String CONTROL = "control";
+    static final String CLIPBOARD = "clipboard";
     private static final String PREFS = "optins";
 
     private OptIns() {
@@ -42,6 +43,11 @@ final class OptIns {
         }
         if (CONTROL.equals(name)) {
             ControlService.optInChanged();
+        }
+        CompanionService cs = CompanionService.get();
+        if (cs != null) {
+            // (the service's notification says when the clipboard is on)
+            cs.timers().execute(cs::updateNotification);
         }
     }
 

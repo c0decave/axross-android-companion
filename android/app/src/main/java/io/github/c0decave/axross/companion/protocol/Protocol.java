@@ -17,7 +17,7 @@ public final class Protocol {
      * sms.dropped; 3 (companion 0.2.0) - the screen stream (MEDIA frames,
      * screen.*), input through the accessibility service (input.*), hello's
      * "optins", "accessibility" and "display", and the capabilities screen,
-     * screen.jpeg, screen.h264 and input.
+     * screen.jpeg, screen.h264, input and clipboard.set.
      */
     public static final int REVISION = 3;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
@@ -50,13 +50,13 @@ public final class Protocol {
             "mms.part_data", "subscribe", "subscriptions", "backup.export", "backup.restore",
             "sms.refs", "backup.ack", "sms.dropped",
             // revision 3: each needs its switch on the phone (hello's "optins")
-            "screen", "screen.jpeg", "screen.h264", "input"));
+            "screen", "screen.jpeg", "screen.h264", "input", "clipboard.set"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
      * turns them on in the app (no request, intent or extra can).
      */
-    public static final List<String> OPTINS = Collections.unmodifiableList(Arrays.asList("screen", "control"));
+    public static final List<String> OPTINS = Collections.unmodifiableList(Arrays.asList("screen", "control", "clipboard"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(

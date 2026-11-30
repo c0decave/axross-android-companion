@@ -289,6 +289,14 @@
    "result": {
     "$ref": "#/$defs/input.result"
    }
+  },
+  "clipboard.set": {
+   "params": {
+    "$ref": "#/$defs/clipboard.set.params"
+   },
+   "result": {
+    "$ref": "#/$defs/clipboard.set.result"
+   }
   }
  },
  "x-events": {
@@ -2666,11 +2674,15 @@
     },
     "control": {
      "type": "boolean"
+    },
+    "clipboard": {
+     "type": "boolean"
     }
    },
    "required": [
     "screen",
-    "control"
+    "control",
+    "clipboard"
    ]
   },
   "Display": {
@@ -2967,6 +2979,23 @@
     "dropped",
     "kbps"
    ]
+  },
+  "clipboard.set.params": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 100000
+    }
+   },
+   "required": [
+    "text"
+   ]
+  },
+  "clipboard.set.result": {
+   "type": "object",
+   "properties": {}
   }
  }
 }

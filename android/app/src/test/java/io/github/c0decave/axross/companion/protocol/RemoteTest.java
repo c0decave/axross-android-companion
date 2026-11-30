@@ -86,6 +86,16 @@ public class RemoteTest {
     }
 
     @Test
+    public void clipboardSet() throws Exception {
+        assertEquals("hi", ((Remote.TextInput) parse("clipboard.set", "text", "hi")).text);
+        refused("text", "clipboard.set", "text", "");
+        refused("text", "clipboard.set", "text", "a\u0000");
+        assertEquals("clipboard", Remote.optIn("clipboard.set"));
+        assertTrue(Remote.handles("clipboard.set"));
+        assertFalse(Remote.handles("clipboard.get"));
+    }
+
+    @Test
     public void unknownRemoteMethods() {
         try {
             parse("screen.record");

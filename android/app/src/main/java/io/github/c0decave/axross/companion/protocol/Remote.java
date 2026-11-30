@@ -34,6 +34,8 @@ public final class Remote {
     public static final int MAX_POINTS = 64;
     public static final int MAX_COORD = 100_000;
     public static final int MAX_INPUT_TEXT = 10_000;
+    /** The longest text clipboard.set takes (UTF-16 units). */
+    public static final int MAX_CLIPBOARD = 100_000;
 
     public static final List<String> GLOBAL_ACTIONS = Collections.unmodifiableList(Arrays.asList(
             "back", "home", "recents", "notifications", "quick_settings", "power_dialog",
@@ -100,11 +102,14 @@ public final class Remote {
 
     /** Whether the method is one of revision 3's. */
     public static boolean handles(String method) {
-        return method.startsWith("screen.") || method.startsWith("input.");
+        return method.startsWith("screen.") || method.startsWith("input.") || method.equals("clipboard.set");
     }
 
     /** The opt-in a method needs ("screen", "control"). */
     public static String optIn(String method) {
+        if (method.startsWith("clipboard.")) {
+            return "clipboard";
+        }
         return method.startsWith("input.") ? "control" : "screen";
     }
 
@@ -143,6 +148,8 @@ public final class Remote {
             }
             case "input.global":
                 return new Global(p.reqEnum("action", GLOBAL_ACTIONS.toArray(new String[0])));
+            case "clipboard.set":
+                return new TextInput(text(p, MAX_CLIPBOARD), false);
             case "input.text": {
                 String text = p.reqString("text", 1, MAX_INPUT_TEXT);
                 for (int i = 0; i < text.length(); i++) {
@@ -164,6 +171,26 @@ public final class Remote {
             default:
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
         }
+    }
+
+    /** A text of 1..max UTF-16 units, no NUL, no unpaired surrogate. */
+    private static String text(Params p, int max) throws RequestException {
+        String text = p.reqString("text", 1, max);
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == 0) {
+                throw RequestException.bad("text", "text contains NUL");
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(i + 1))) {
+                    throw RequestException.bad("text", "text contains an unpaired surrogate");
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                throw RequestException.bad("text", "text contains an unpaired surrogate");
+            }
+        }
+        return text;
     }
 
     /** [x, y]: integers 0..100000 (the companion checks them against the display). */

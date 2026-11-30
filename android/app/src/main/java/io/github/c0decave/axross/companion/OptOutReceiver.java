@@ -15,7 +15,7 @@ public final class OptOutReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String name = intent == null ? null : intent.getStringExtra(EXTRA_OPTIN);
-        if (OptIns.SCREEN.equals(name) || OptIns.CONTROL.equals(name)) {
+        if (OptIns.SCREEN.equals(name) || OptIns.CONTROL.equals(name) || OptIns.CLIPBOARD.equals(name)) {
             OptIns.set(context, name, false);
         }
     }
