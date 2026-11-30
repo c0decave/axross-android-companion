@@ -8,6 +8,7 @@ import android.provider.Settings;
 import android.net.Uri;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import io.github.c0decave.axross.companion.protocol.Protocol;
@@ -25,6 +26,10 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PERMISSIONS = 1;
 
     private TextView state;
+    private Switch screenSwitch;
+    private Switch controlSwitch;
+    /** refresh() sets the switches: not a change by the user. */
+    private boolean refreshing;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -76,6 +81,49 @@ public final class MainActivity extends Activity {
         });
         box.addView(listen);
 
+        // revision 3: the screen and remote control, each a switch of its
+        // own, off unless the user turns it on (nothing else can)
+        TextView remoteTitle = new TextView(this);
+        remoteTitle.setText(R.string.remote_title);
+        remoteTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        remoteTitle.setPadding(0, pad, 0, pad / 4);
+        box.addView(remoteTitle);
+        TextView remoteAbout = new TextView(this);
+        remoteAbout.setText(R.string.remote_about);
+        box.addView(remoteAbout);
+        screenSwitch = new Switch(this);
+        screenSwitch.setText(R.string.optin_screen);
+        screenSwitch.setPadding(0, pad / 2, 0, 0);
+        screenSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (!refreshing) {
+                OptIns.set(this, OptIns.SCREEN, on);
+            }
+        });
+        box.addView(screenSwitch);
+        controlSwitch = new Switch(this);
+        controlSwitch.setText(R.string.optin_control);
+        controlSwitch.setPadding(0, pad / 2, 0, 0);
+        controlSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (!refreshing) {
+                OptIns.set(this, OptIns.CONTROL, on);
+            }
+        });
+        box.addView(controlSwitch);
+        TextView controlNote = new TextView(this);
+        controlNote.setText(R.string.control_needs_service);
+        controlNote.setPadding(0, pad / 4, 0, 0);
+        box.addView(controlNote);
+        Button accessibility = new Button(this);
+        accessibility.setText(R.string.open_accessibility);
+        accessibility.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (RuntimeException e) {
+                L.w("the accessibility settings could not be opened", e);
+            }
+        });
+        box.addView(accessibility);
+
         TextView privacy = new TextView(this);
         privacy.setText(R.string.privacy);
         privacy.setPadding(0, pad, 0, 0);
@@ -125,5 +173,9 @@ public final class MainActivity extends Activity {
         }
         sb.append('\n').append(getString(R.string.state_version, BuildConfig.VERSION_NAME, Protocol.VERSION));
         state.setText(sb.toString());
+        refreshing = true;
+        screenSwitch.setChecked(OptIns.on(this, OptIns.SCREEN));
+        controlSwitch.setChecked(OptIns.on(this, OptIns.CONTROL));
+        refreshing = false;
     }
 }

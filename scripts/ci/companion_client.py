@@ -385,8 +385,8 @@ class Smoke:
         self.check(hello.get("protocol") == 2, "protocol version 2, the companion's proof checked, auth done")
         self.check(hello.get("app") == "axross-android-companion", "the app's name")
         self.check("sms.send" in hello.get("capabilities", []), "sms.send is a capability")
-        self.check(hello.get("revision") == 2 and {"sms.refs", "backup.ack", "sms.dropped"} <= set(hello.get("capabilities", [])),
-                   "revision 2, with the capabilities sms.refs, backup.ack and sms.dropped")
+        self.check(hello.get("revision", 0) >= 2 and {"sms.refs", "backup.ack", "sms.dropped"} <= set(hello.get("capabilities", [])),
+                   "revision 2 or later, with the capabilities sms.refs, backup.ack and sms.dropped")
         sends = hello.get("sends") or {}
         store = sends.get("store")
         self.check(is_hex(store, 32) and sends.get("keep_ms") == 86400000, "hello names the send store (32 hex) and keep_ms")

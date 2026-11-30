@@ -35,6 +35,8 @@ PERMISSIONS = {
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    # revision 3: the screen stream's foreground service (after the user's consent)
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
 }
 # component -> the permission a caller needs (None: anyone, on purpose)
 EXPORTED = {
@@ -42,6 +44,10 @@ EXPORTED = {
     "ComposeActivity": None,
     "CompanionService": "android.permission.DUMP",
     "ShellStartActivity": "android.permission.DUMP",
+    # revision 3: the consent screen (started by the shell) and the
+    # accessibility service (bound by the system only)
+    "ScreenCaptureActivity": "android.permission.DUMP",
+    "ControlService": "android.permission.BIND_ACCESSIBILITY_SERVICE",
     "SmsDeliverReceiver": "android.permission.BROADCAST_SMS",
     "MmsDeliverReceiver": "android.permission.BROADCAST_WAP_PUSH",
     "RespondService": "android.permission.SEND_RESPOND_VIA_MESSAGE",
@@ -93,8 +99,8 @@ def check(path, problems, source):
                            for f in e.iter("intent-filter") for c in f.iter("category"))
             if launcher and name != "MainActivity":
                 problems.append(f"{where}: {name} is in the launcher")
-            if name == "ShellStartActivity" and e.find("intent-filter") is not None:
-                problems.append(f"{where}: ShellStartActivity has an intent filter")
+            if name in ("ShellStartActivity", "ScreenCaptureActivity") and e.find("intent-filter") is not None:
+                problems.append(f"{where}: {name} has an intent filter")
     for name in sorted(set(EXPORTED) - seen):
         problems.append(f"{where}: {name} is missing")
 

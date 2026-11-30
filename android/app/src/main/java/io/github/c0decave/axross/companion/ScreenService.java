@@ -1,0 +1,289 @@
+package io.github.c0decave.axross.companion;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import io.github.c0decave.axross.companion.protocol.ErrorCode;
+import io.github.c0decave.axross.companion.protocol.Json;
+import io.github.c0decave.axross.companion.protocol.Remote;
+import io.github.c0decave.axross.companion.protocol.RequestException;
+import io.github.c0decave.axross.companion.protocol.Session;
+import java.util.Map;
+
+/**
+ * The screen stream's service (revision 3): a foreground service of type
+ * mediaProjection, started by {@link ScreenCaptureActivity} with the user's
+ * consent. It holds the MediaProjection and at most one
+ * {@link ScreenStreamer}. One consent is one stream: when the stream stops
+ * (screen.stop, the session closed, Stop in the notification, the switch
+ * turned off, Android ending the projection) the projection is stopped too,
+ * and the next stream asks the user again (Android 14 allows one virtual
+ * display per consent anyway). Not exported.
+ */
+public final class ScreenService extends Service {
+    static final String ACTION_BEGIN = "io.github.c0decave.axross.companion.screen.BEGIN";
+    static final String ACTION_STOP = "io.github.c0decave.axross.companion.screen.STOP";
+    private static final String EXTRA_RESULT = "result";
+    private static final String EXTRA_DATA = "data";
+
+    private static volatile ScreenService instance;
+
+    private MediaProjection projection;
+    private ScreenStreamer streamer;
+    private boolean used;
+    private long nextStream = 1;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    /** Starts the service with the consent's result (from the activity). */
+    static void begin(Context c, int resultCode, Intent data) {
+        Intent i = new Intent(c, ScreenService.class)
+                .setAction(ACTION_BEGIN)
+                .putExtra(EXTRA_RESULT, resultCode)
+                .putExtra(EXTRA_DATA, data);
+        try {
+            c.startForegroundService(i);
+        } catch (RuntimeException e) {
+            L.w("the screen service could not be started", e);
+            announce("denied", "unavailable");
+        }
+    }
+
+    /** Stops the stream and the projection, if there are any. */
+    static void stopAll(Context c, String reason) {
+        ScreenService s = instance;
+        if (s != null) {
+            s.main.post(() -> s.end(reason));
+        }
+    }
+
+    /** Whether a consent is there and not used yet: screen.start can go. */
+    static boolean ready() {
+        ScreenService s = instance;
+        return s != null && s.isReady();
+    }
+
+    /** screen.state to every authenticated session. */
+    static void announce(String state, String reason) {
+        CompanionService cs = CompanionService.get();
+        if (cs == null) {
+            return;
+        }
+        Map<String, Object> data = Json.obj("state", state);
+        if (reason != null) {
+            data.put("reason", reason);
+        }
+        for (Session s : cs.sessions()) {
+            if (s.authenticated()) {
+                s.event("screen.state", data);
+            }
+        }
+    }
+
+    /** screen.start: the stream to {@code session}; its id. */
+    static long start(Context c, Session session, Remote.ScreenStart params) throws RequestException {
+        ScreenService s = instance;
+        if (s == null) {
+            throw new RequestException(ErrorCode.CONSENT_REQUIRED, "the user has not allowed screen capture yet");
+        }
+        return s.startStream(session, params);
+    }
+
+    static void stopStream(String reason) {
+        ScreenService s = instance;
+        if (s != null) {
+            s.main.post(() -> s.end(reason));
+        }
+    }
+
+    static void keyFrame() {
+        ScreenService s = instance;
+        ScreenStreamer st = s == null ? null : s.current();
+        if (st != null) {
+            st.requestKeyFrame();
+        }
+    }
+
+    /** A session ended: its stream ends with it. */
+    static void sessionClosed(Session session) {
+        ScreenService s = instance;
+        ScreenStreamer st = s == null ? null : s.current();
+        if (st != null && st.session == session) {
+            stopStream("session_closed");
+        }
+    }
+
+    private synchronized boolean isReady() {
+        return projection != null && !used;
+    }
+
+    private synchronized ScreenStreamer current() {
+        return streamer;
+    }
+
+    private synchronized long startStream(Session session, Remote.ScreenStart params) throws RequestException {
+        if (projection == null) {
+            throw new RequestException(ErrorCode.CONSENT_REQUIRED, "the user has not allowed screen capture yet");
+        }
+        if (streamer != null) {
+            throw new RequestException(ErrorCode.BUSY, "a stream runs already");
+        }
+        if (used) {
+            throw new RequestException(ErrorCode.CONSENT_REQUIRED, "a new stream needs the user's consent again");
+        }
+        long id = nextStream++;
+        ScreenStreamer st = new ScreenStreamer(this, projection, session, params, id, () -> stopStream("encoder"));
+        try {
+            st.start();
+        } catch (Exception e) {
+            L.w("the screen stream could not start", e);
+            st.stop();
+            throw new RequestException(ErrorCode.INTERNAL, "the stream could not start");
+        }
+        used = true;
+        streamer = st;
+        L.i("screen stream " + id + " started (" + params.codec + ")");
+        return id;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            end("user");
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_BEGIN.equals(action)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        // (the foreground service of type mediaProjection first: Android 14
+        // gives the projection only to one)
+        if (!goForeground()) {
+            announce("denied", "unavailable");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        int result = intent.getIntExtra(EXTRA_RESULT, 0);
+        Intent data;
+        try {
+            data = intent.getParcelableExtra(EXTRA_DATA);
+        } catch (RuntimeException e) {
+            data = null;
+        }
+        MediaProjection p = null;
+        if (data != null) {
+            try {
+                p = getSystemService(MediaProjectionManager.class).getMediaProjection(result, data);
+            } catch (RuntimeException e) {
+                L.w("no media projection", e);
+            }
+        }
+        if (p == null) {
+            announce("denied", "unavailable");
+            end(null);
+            return START_NOT_STICKY;
+        }
+        synchronized (this) {
+            if (projection != null) {
+                projection.stop();
+            }
+            projection = p;
+            used = false;
+            streamer = null;
+        }
+        // (Android 14 wants the callback before a virtual display is made)
+        p.registerCallback(new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                main.post(() -> end("system"));
+            }
+        }, main);
+        instance = this;
+        L.i("screen capture allowed");
+        announce("ready", null);
+        return START_NOT_STICKY;
+    }
+
+    private boolean goForeground() {
+        Intent stop = new Intent(this, ScreenService.class).setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 10, stop,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b = new Notification.Builder(this, Notes.CHANNEL_CONNECTION)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(getString(R.string.note_screen_title))
+                .setContentText(getString(R.string.note_screen_text))
+                .setOngoing(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(Notes.openApp(this))
+                .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stopPi).build());
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(Notes.ID_SCREEN, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            } else {
+                startForeground(Notes.ID_SCREEN, b.build());
+            }
+            return true;
+        } catch (RuntimeException e) {
+            L.w("startForeground (mediaProjection) failed", e);
+            return false;
+        }
+    }
+
+    /** Everything stops: the stream, the projection, the service. */
+    private void end(String reason) {
+        ScreenStreamer st;
+        MediaProjection p;
+        synchronized (this) {
+            st = streamer;
+            p = projection;
+            streamer = null;
+            projection = null;
+            used = false;
+        }
+        boolean was = st != null || p != null;
+        if (st != null) {
+            st.stop();
+        }
+        if (p != null) {
+            try {
+                p.stop();
+            } catch (RuntimeException e) {
+                // (already stopped)
+            }
+        }
+        if (instance == this) {
+            instance = null;
+        }
+        if (was && reason != null) {
+            L.i("screen capture ended (" + reason + ")");
+            announce("stopped", reason);
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        end("service_stopped");
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

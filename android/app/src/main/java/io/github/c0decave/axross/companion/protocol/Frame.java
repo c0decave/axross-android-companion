@@ -12,6 +12,15 @@ import java.nio.charset.StandardCharsets;
 public final class Frame {
     public static final int KIND_JSON = 0x01;
     public static final int KIND_BLOB = 0x02;
+    /**
+     * MEDIA (revision 3): one picture of the screen stream, sent by the
+     * companion only, and only on the session that started the stream
+     * (docs/PROTOCOL.md, section 11). A client never sends it: {@link #read}
+     * treats it, like any unknown kind, as a broken stream.
+     */
+    public static final int KIND_MEDIA = 0x03;
+    /** A MEDIA payload's header: stream u32, type u8, flags u8, pts_us u64. */
+    public static final int MEDIA_HEADER = 4 + 1 + 1 + 8;
 
     /** The largest length a frame may have (the kind byte and the payload). */
     public static final int MAX_LENGTH = 16 * 1024 * 1024;
@@ -129,6 +138,32 @@ public final class Frame {
         writeU32(out, 5, blobId);
         out[9] = (byte) (last ? FLAG_LAST : 0);
         System.arraycopy(data, offset, out, 10, count);
+        return out;
+    }
+
+    /**
+     * One MEDIA frame, as bytes: {@code | stream u32 | type u8 | flags u8 |
+     * pts_us u64 | data |} after the length and the kind.
+     */
+    public static byte[] media(long stream, int type, int flags, long ptsUs, byte[] data, int offset, int count) {
+        if (stream < 1 || stream > 0xffffffffL) {
+            throw new IllegalArgumentException("stream id out of range");
+        }
+        if (type < 0 || type > 255 || flags < 0 || flags > 255 || ptsUs < 0) {
+            throw new IllegalArgumentException("type, flags or time out of range");
+        }
+        if (count < 0 || count + 1L + MEDIA_HEADER > MAX_LENGTH) {
+            throw new IllegalArgumentException("media frame too large");
+        }
+        byte[] out = new byte[5 + MEDIA_HEADER + count];
+        writeU32(out, 0, 1L + MEDIA_HEADER + count);
+        out[4] = KIND_MEDIA;
+        writeU32(out, 5, stream);
+        out[9] = (byte) type;
+        out[10] = (byte) flags;
+        writeU32(out, 11, ptsUs >>> 32);
+        writeU32(out, 15, ptsUs & 0xffffffffL);
+        System.arraycopy(data, offset, out, 19, count);
         return out;
     }
 

@@ -330,6 +330,10 @@ public final class Requests {
             case "backup.restore.end":
                 return p.reqId("restore_id");
             default:
+                // revision 3: the screen stream and input (Remote)
+                if (Remote.handles(method)) {
+                    return Remote.parse(method, p);
+                }
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
         }
     }

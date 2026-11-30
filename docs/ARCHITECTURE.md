@@ -25,6 +25,8 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
                      duplicates (also across runs), the rate limit,
                      sms.status, the sms.* events and their session
     Exports          backup.export's one-at-a-time, cancel, window and acks
+    Remote           revision 3: screen.* and input.* checked, the input
+                     rate limit, the stream's size; MEDIA frames (Frame)
     Protocol, ErrorCode     constants
   CompanionService   the foreground service: LocalServerSocket, peer check, sessions, notification
   Backend            Session.Handler: what each method does on the phone
@@ -42,6 +44,12 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
   SmsDeliverReceiver, MmsDeliverReceiver, ComposeActivity, RespondService
                      what Android requires of a default SMS app
   Perms, Notes, L    permissions and the role, notifications, the log
+  OptIns, OptOutReceiver   revision 3's switches ("screen", "control")
+  ScreenCaptureActivity    the shell opens it: Android's capture consent
+  ScreenService, ScreenStreamer   the mediaProjection service; the virtual
+                     display into MediaCodec (H.264) or an ImageReader (JPEG)
+  ControlService     the accessibility service: gestures, global actions,
+                     text into the focused field
 android/app/src/test/...   JVM unit tests, also against protocol/fixtures
 protocol/            schema and fixtures (shared with axross)
 scripts/             check_pins.py, smoke_test.sh, ci/ (the reference client,

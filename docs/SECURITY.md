@@ -34,6 +34,28 @@ each is enforced.
 - At most 4 sessions; the handshake (`hello` and `auth`) must be done
   within 10 s.
 
+## The screen and input (revision 3)
+
+- **Off by default, switched on the phone only.** Two switches in the
+  app (`OptIns`): "screen" and "control". They live in the app's private
+  preferences; no protocol method, intent or extra changes them, and the
+  shell cannot write them. Off stops the stream / refuses input at once.
+- **Android's consents on top.** The screen needs Android's capture dialog
+  before every stream (one consent, one stream; `ScreenCaptureActivity` is
+  guarded by DUMP like `ShellStartActivity` and takes nothing from its
+  intent). Input needs the accessibility service, which only the user can
+  enable in Settings; axross-android-buddy never writes that setting.
+- **Visible while on.** The stream's foreground service shows a
+  notification with Stop; while "control" is on and the service enabled, a
+  notification with "Turn off".
+- **Only the authenticated session.** Pictures go to the one session that
+  started the stream (after hello, auth and the peer check), never to
+  another app; still no network permission. The accessibility service
+  listens to no events and reads no screen content; it looks only at the
+  focused input field to write into it, and never reads a password field.
+- **Bounded.** At most 6 pictures (8 MiB) queued per session, then dropped;
+  50 input requests a second per session; gestures at most 10 s, 64 points.
+
 ## What is exported
 
 | Component | Exported | Guarded by | Why |
@@ -45,6 +67,10 @@ each is enforced.
 | MmsDeliverReceiver | yes | `BROADCAST_WAP_PUSH` | the same |
 | RespondService | yes | `SEND_RESPOND_VIA_MESSAGE` | the same; drops every request |
 | ComposeActivity | yes | - | required of a default SMS app (SENDTO); shows a text, reads nothing, sends nothing |
+| ScreenCaptureActivity | yes | `android.permission.DUMP` | revision 3: Android's screen-capture consent, started by the shell; takes nothing from its intent |
+| ControlService | yes | `android.permission.BIND_ACCESSIBILITY_SERVICE` | revision 3: the accessibility service; only the system binds it, once the user enabled it |
+| ScreenService | no | | revision 3: the stream's foreground service (mediaProjection) |
+| OptOutReceiver | no | | revision 3: "Turn off" in the app's own notifications |
 | RestoreActivity | no | | opened from the app's own notification |
 | SmsStatusReceiver | no | | the app's own PendingIntents (in the manifest: they reach the send store also while the service does not run) |
 

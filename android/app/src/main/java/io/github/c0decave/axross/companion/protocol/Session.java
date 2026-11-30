@@ -548,6 +548,18 @@ public final class Session {
     }
 
     /**
+     * A MEDIA frame of the screen stream (revision 3). Never blocks: when
+     * {@link Remote#MAX_QUEUED_MEDIA} frames (or 8 MiB of them) still wait
+     * for the writer, the frame is dropped and false returned - the caller
+     * then asks the encoder for a key frame and drops until it comes. A
+     * client that reads nothing for {@link Protocol#SLOW_READER_MS} is
+     * closed as a slow reader, as for events.
+     */
+    public boolean media(byte[] frame) {
+        return outbox.putMedia(frame);
+    }
+
+    /**
      * Ends the session. {@code reason}: sent as session.closing first when
      * {@code notify} (null: no event).
      */
@@ -598,6 +610,35 @@ public final class Session {
         private long queued;
         private boolean finished;
         private long lastProgress = System.currentTimeMillis();
+
+        private int mediaQueued;
+        private long mediaBytes;
+
+        boolean putMedia(byte[] frame) {
+            boolean slow = false;
+            synchronized (this) {
+                if (finished) {
+                    return false;
+                }
+                if (queued > 0 && System.currentTimeMillis() - lastProgress > Protocol.SLOW_READER_MS) {
+                    slow = true;
+                } else if (mediaQueued >= Remote.MAX_QUEUED_MEDIA
+                        || mediaBytes + frame.length > Remote.MAX_QUEUED_MEDIA_BYTES
+                        || queued + frame.length > HARD_LIMIT) {
+                    return false;
+                } else {
+                    queue.addLast(new MediaGroup(frame));
+                    queued += frame.length;
+                    mediaQueued++;
+                    mediaBytes += frame.length;
+                    notifyAll();
+                    return true;
+                }
+            }
+            close("slow_reader", false);
+            transport.close();
+            return false;
+        }
 
         /** Queues a group of frames, written back to back. False when closed. */
         boolean put(List<byte[]> group, boolean wait) {
@@ -679,6 +720,10 @@ public final class Session {
                     synchronized (this) {
                         queue.pollFirst();
                         queued -= size;
+                        if (group instanceof MediaGroup) {
+                            mediaQueued--;
+                            mediaBytes -= size;
+                        }
                         lastProgress = System.currentTimeMillis();
                         notifyAll();
                     }
@@ -697,6 +742,16 @@ public final class Session {
                     close(null, false);
                 }
             }
+        }
+    }
+
+    /** A MEDIA frame in the outbox (counted apart: they may be dropped). */
+    private static final class MediaGroup extends ArrayList<byte[]> {
+        private static final long serialVersionUID = 1L;
+
+        MediaGroup(byte[] frame) {
+            super(1);
+            add(frame);
         }
     }
 

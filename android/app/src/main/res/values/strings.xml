@@ -48,4 +48,21 @@
     <string name="restore_none">There is no restore waiting for an answer (it may have expired or been answered).</string>
 
     <string name="compose_refused">axross companion does not write messages for other apps. Write in axross on your computer, or make your own messaging app the default SMS app again.</string>
+
+    <!-- revision 3: the screen and remote control, each switched on here -->
+    <string name="remote_title">Computer control (off unless you turn it on)</string>
+    <string name="remote_about">axross-android-buddy on your computer can show this phone\'s screen and tap, swipe and type on it - only through ADB, only while you allow it. Each part has its own switch; Android asks again before every screen sharing, and a notification stays while it is on.</string>
+    <string name="optin_screen">Share the screen with the computer</string>
+    <string name="optin_control">Let the computer tap, swipe and type</string>
+    <string name="control_needs_service">Remote control also needs \"axross companion\" turned on in Settings → Accessibility (the app never turns it on itself).</string>
+    <string name="open_accessibility">Open accessibility settings</string>
+    <string name="control_label">axross companion: remote control</string>
+    <string name="accessibility_description">Lets axross-android-buddy on your computer tap, swipe, press Back or Home and type into the field that has the focus - only over ADB and only while \"Let the computer tap, swipe and type\" is on in the app. It reads no screen content for anyone; a password field is written into, never read.</string>
+    <string name="screen_off_toast">Screen sharing is off. Turn it on in axross companion first.</string>
+    <string name="note_screen_title">Your screen is shared with the computer</string>
+    <string name="note_screen_text">axross-android-buddy sees this screen over USB. Stop ends it.</string>
+    <string name="note_control_title">Remote control is on</string>
+    <string name="note_control_text">The computer can tap, swipe and type on this phone.</string>
+    <string name="stop">Stop</string>
+    <string name="turn_off">Turn off</string>
 </resources>

@@ -20,6 +20,12 @@ public final class ErrorCode {
     public static final String USER_DENIED = "user_denied";
     public static final String CANCELLED = "cancelled";
     public static final String INTERNAL = "internal";
+    // revision 3 (section 11)
+    public static final String OPT_IN_REQUIRED = "opt_in_required";
+    public static final String SERVICE_DISABLED = "service_disabled";
+    public static final String CONSENT_REQUIRED = "consent_required";
+    public static final String NO_FOCUS = "no_focus";
+    public static final String GESTURE_FAILED = "gesture_failed";
 
     private ErrorCode() {
     }

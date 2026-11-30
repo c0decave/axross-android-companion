@@ -1,12 +1,17 @@
 package io.github.c0decave.axross.companion;
 
+import android.graphics.Point;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.util.DisplayMetrics;
+import android.view.Display;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import io.github.c0decave.axross.companion.protocol.ErrorCode;
 import io.github.c0decave.axross.companion.protocol.Json;
 import io.github.c0decave.axross.companion.protocol.MessageOrder;
 import io.github.c0decave.axross.companion.protocol.Protocol;
+import io.github.c0decave.axross.companion.protocol.Remote;
 import io.github.c0decave.axross.companion.protocol.RequestException;
 import io.github.c0decave.axross.companion.protocol.Requests;
 import io.github.c0decave.axross.companion.protocol.SendTracker;
@@ -14,6 +19,7 @@ import io.github.c0decave.axross.companion.protocol.Session;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 
 /**
@@ -28,6 +34,8 @@ final class Backend implements Session.Handler {
     private final Watcher watcher;
     private final Exporter exporter;
     private final Restore restore;
+    /** Revision 3: each session's input rate limit. */
+    private final ConcurrentHashMap<Long, Remote.InputLimiter> inputLimits = new ConcurrentHashMap<>();
 
     Backend(CompanionService service) {
         this.service = service;
@@ -106,7 +114,25 @@ final class Backend implements Session.Handler {
                 "limits", Protocol.limits(),
                 "default_sms_app", Perms.isDefaultSmsApp(service),
                 "permissions", Perms.state(service),
-                "sends", Protocol.sends(Sends.get(service).store));
+                "sends", Protocol.sends(Sends.get(service).store),
+                "optins", OptIns.state(service),
+                "accessibility", Json.obj("enabled", ControlService.get() != null),
+                "display", display());
+    }
+
+    /** The default display's size (in its current rotation), density, rotation. */
+    private Map<String, Object> display() {
+        DisplayManager dm = service.getSystemService(DisplayManager.class);
+        Display d = dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
+        if (d == null) {
+            return Json.obj();
+        }
+        Point size = new Point();
+        d.getRealSize(size);
+        DisplayMetrics m = new DisplayMetrics();
+        d.getRealMetrics(m);
+        return Json.obj("width", (long) size.x, "height", (long) size.y, "density", (long) m.densityDpi,
+                "rotation", (long) (d.getRotation() * 90));
     }
 
     /** sms.send's client_ref is "checking" from the moment the request is read. */
@@ -125,6 +151,8 @@ final class Backend implements Session.Handler {
 
     @Override
     public void closed(Session session) {
+        ScreenService.sessionClosed(session);
+        inputLimits.remove(session.number);
         exporter.closed(session);
         service.sessionClosed(session);
     }
@@ -139,7 +167,10 @@ final class Backend implements Session.Handler {
                         "permissions", Perms.state(service),
                         "subscribed", session.subscriptions(),
                         "sessions", (long) service.sessions().size(),
-                        "sends", Protocol.sends(Sends.get(service).store)));
+                        "sends", Protocol.sends(Sends.get(service).store),
+                        "optins", OptIns.state(service),
+                        "accessibility", Json.obj("enabled", ControlService.get() != null),
+                        "display", display()));
                 return;
             case "subscriptions.list":
                 call.ok(subscriptions());
@@ -233,12 +264,74 @@ final class Backend implements Session.Handler {
                 restore.end(call, (Long) v);
                 return;
             default:
+                if (Remote.handles(call.method)) {
+                    remote(session, call);
+                    return;
+                }
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
         }
     }
 
     private static Map<String, Object> page(MessageOrder.Page p) {
         return Json.obj("messages", new ArrayList<Object>(p.messages), "next", p.next == null ? null : p.next.toJson());
+    }
+
+    /**
+     * Revision 3 (docs/PROTOCOL.md, section 11): the screen stream and
+     * input, each behind its switch on the phone.
+     */
+    private void remote(Session session, Session.Call call) throws Exception {
+        String method = call.method;
+        String optin = Remote.optIn(method);
+        if (!OptIns.on(service, optin)) {
+            throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
+                    Json.obj("optin", optin));
+        }
+        switch (method) {
+            case "screen.prepare":
+                call.ok(Json.obj("consent", ScreenService.ready() ? "granted" : "needed"));
+                return;
+            case "screen.start":
+                call.ok(Json.obj("stream", ScreenService.start(service, session, (Remote.ScreenStart) call.value)));
+                return;
+            case "screen.stop":
+                ScreenService.stopStream("client");
+                call.ok(Json.obj());
+                return;
+            case "screen.keyframe":
+                ScreenService.keyFrame();
+                call.ok(Json.obj());
+                return;
+            default:
+                break;
+        }
+        ControlService control = ControlService.get();
+        if (control == null) {
+            throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
+                    Json.obj("service", "accessibility"));
+        }
+        long wait = inputLimits.computeIfAbsent(session.number,
+                n -> new Remote.InputLimiter(System::currentTimeMillis)).tryAcquire();
+        if (wait > 0) {
+            throw new RequestException(ErrorCode.RATE_LIMITED, "too many input requests",
+                    Json.obj("retry_after_ms", wait));
+        }
+        switch (method) {
+            case "input.tap":
+            case "input.long_press":
+            case "input.swipe":
+                control.gesture((Remote.Gesture) call.value);
+                break;
+            case "input.global":
+                control.global(((Remote.Global) call.value).action);
+                break;
+            case "input.text":
+                control.text((Remote.TextInput) call.value);
+                break;
+            default:
+                throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
+        }
+        call.ok(Json.obj());
     }
 
     private Map<String, Object> subscriptions() throws RequestException {

@@ -23,7 +23,7 @@ things: the service is given a token by the shell and both sides prove in
 the handshake that they hold it (sections 4 and 9); `sms.send` takes a
 `client_ref`, and a send asked for again with the same `client_ref` is not
 sent again (section 7); `sms.status` can look a send up by its
-`client_ref`. A companion speaks one version only: 0.1.1 to 0.1.3 speak 2.
+`client_ref`. A companion speaks one version only: 0.1.1 to 0.2.0 speak 2.
 
 Revision 1 of version 2 (companion 0.1.2) adds what a client of revision 0
 can ignore (section 10): the companion keeps its sends on disk, so that
@@ -39,6 +39,13 @@ Revision 2 (companion 0.1.3) adds what a client of revision 1 can ignore:
 (`dropped_through`), and `sms.status`'s `not_found` by `client_ref` says
 the latter too. With them a client can tell "never accepted" from "dropped"
 without trusting any clock (section 7, `sms.status`).
+
+Revision 3 (companion 0.2.0) adds what a client of revision 2 can ignore:
+the **screen stream** (a new frame kind, MEDIA, sent only on a session that
+asks for it) and **input** (taps, swipes, global actions, text) through an
+accessibility service - each behind a switch on the phone that only the
+phone's user can turn on, and with a notification while it is on
+(section 11).
 
 ## 1. Transport
 
@@ -83,6 +90,10 @@ without trusting any clock (section 7, `sms.status`).
   a larger one is skipped unread and answered with `too_large` and
   `"id": null`; the session goes on.
 - `kind = 0x02` **BLOB chunk**: binary data (MMS parts, contact photos).
+- `kind = 0x03` **MEDIA** (revision 3): one picture of the screen stream,
+  sent by the companion only and only on the session that started the
+  stream (section 11). A client never sends it; a companion that reads one
+  treats it as an unknown kind.
 
 ```
 BLOB payload:  +-------------+----------+------------------+
@@ -282,6 +293,11 @@ connection, or the companion closes it (`handshake_timeout`).
 | `busy` | too many requests in flight; a second export or restore at a time | |
 | `user_denied` | the phone's user said no (restore) | |
 | `cancelled` | an export was cancelled | |
+| `opt_in_required` | revision 3: the phone's switch for this is off (only the phone's user can turn it on) | `optin`: `screen` or `control` |
+| `service_disabled` | revision 3: input needs the accessibility service, which is not enabled in the phone's settings | `service`: `accessibility` |
+| `consent_required` | revision 3: `screen.start` without the user's screen-capture consent (section 11) | |
+| `no_focus` | revision 3: `input.text` while no editable field has the focus | |
+| `gesture_failed` | revision 3: Android cancelled the gesture or did not do the action | |
 | `internal` | anything else (no details that could carry personal data); also a send that could not be written to the send store (it was not sent) | |
 
 ## 6. Objects
@@ -687,6 +703,8 @@ One restore at a time on the phone (`busy`).
 | `sms.sent`, `sms.failed`, `sms.delivered` | the session that sent, while it is open | see `sms.send` (with `client_ref` since revision 1) |
 | `backup.items`, `backup.done`, `backup.failed` | the exporting session | see `backup.export` (paced by `backup.ack` with `window`) |
 | `backup.restore.state` | the restoring session | see restore |
+| `screen.state` | every authenticated session | revision 3: `{"state", "reason"}`, the state `ready`, `denied` or `stopped` (section 11) |
+| `screen.format`, `screen.stats` | the stream's session | revision 3: see section 11 |
 | `session.closing` | one session | `{"reason": "..."}` - the last frame before the companion closes |
 
 `session.closing` reasons: `service_stopping`, `fgs_timeout` (Android 15+
@@ -791,3 +809,133 @@ duplicate.
 
 Everything else is as in revision 1. A client of revision 1 sees only
 fields and a capability it ignores.
+
+**Revision 3 (companion 0.2.0)**, within version 2:
+
+- `hello` and `status`: `"revision": 3`, `optins` (`{"screen", "control"}`:
+  the phone's switches), `accessibility` (`{"enabled"}`) and `display`
+  (`{"width", "height", "density", "rotation"}`); the capabilities `screen`,
+  `screen.jpeg`, `screen.h264` and `input`;
+- the frame kind MEDIA (`0x03`), from the companion only, only on a
+  session that called `screen.start`;
+- the methods `screen.prepare`, `screen.start`, `screen.stop`,
+  `screen.keyframe`, `input.tap`, `input.long_press`, `input.swipe`,
+  `input.global`, `input.text`; the events `screen.state`, `screen.format`,
+  `screen.stats`; the error codes `opt_in_required`, `service_disabled`,
+  `consent_required`, `no_focus`, `gesture_failed` (section 11);
+- outside the protocol: `ScreenCaptureActivity` (DUMP, like
+  `ShellStartActivity`) asks the user for the screen-capture consent; the
+  app's switches; the accessibility service `ControlService`.
+
+A client of revision 2 sees only fields and capabilities it ignores and
+never gets a MEDIA frame (it never calls `screen.start`).
+
+## 11. Screen and input (revision 3)
+
+### Opt-ins
+
+Everything in this section is **off** until the phone's user turns it on
+in the app, each part with a switch of its own:
+
+- `screen` - "Share the screen with the computer";
+- `control` - "Let the computer tap, swipe and type".
+
+No method, intent or extra can change a switch (the shell cannot write
+another app's preferences either); `hello` and `status` report them as
+`optins`. Turning one off stops what it allowed at once (the stream ends
+with `screen.state` `stopped`, reason `opt_out`). On top of the switches
+come Android's own consents: its screen-capture dialog before **every**
+stream, and the accessibility service, which only the user can enable in
+Settings → Accessibility (a client must never write
+`enabled_accessibility_services` over ADB). While a stream runs, the
+companion shows an ongoing notification with **Stop**; while `control` is
+on and the service enabled, one with **Turn off**.
+
+Every method of this section answers `opt_in_required` (with `data.optin`)
+while its switch is off: `screen.*` needs `screen`, `input.*` `control`.
+
+### The screen stream
+
+1. `screen.prepare` `{}` → `{"consent": "granted"|"needed"}`. With
+   `needed` the client starts the consent screen over ADB:
+   `adb shell am start -n <package>/io.github.c0decave.axross.companion.ScreenCaptureActivity`
+   (exported only to DUMP holders - the shell - like `ShellStartActivity`;
+   it takes nothing from its intent). Android shows its own dialog; the
+   answer comes as the event `screen.state` to every authenticated session:
+   `{"state": "ready"}`, or `{"state": "denied", "reason": "user"|"opt_in_required"|"unavailable"}`.
+2. `screen.start` `{[codec: "h264"|"jpeg" = "h264"], [max_size: 0 or
+   320..4096 = 1280], [bit_rate: 250000..32000000 = 4000000], [max_fps:
+   1..60 = 30], [quality: 10..95 = 70]}` → `{"stream": <id>}`. The session
+   that sends it **becomes the stream's session**: MEDIA frames go to it
+   only. A client therefore opens a connection of its own for the stream
+   (`hello` and `auth` as always), so that pictures never wait in front of
+   other answers. Without a consent (or with one already used: one
+   consent is one stream) the answer is `consent_required`; with a stream
+   running, `busy`. `max_size` is the longer side in pixels (0: the
+   display's own size); both sides are made even.
+3. Before the first picture and after every change of size or rotation the
+   stream's session gets `screen.format` `{"stream", "codec", "width",
+   "height", "rotation"}` (rotation in degrees: 0, 90, 180, 270); every two
+   seconds `screen.stats` `{"stream", "sent", "dropped", "kbps"}`.
+4. `screen.keyframe` `{}` asks the encoder for a sync frame; `screen.stop`
+   `{}` ends the stream **and** the projection (the next stream asks the
+   user again). The stream also ends when its session closes, when the
+   user taps Stop or turns the switch off, and when Android ends the
+   projection - each time with `screen.state` `{"state": "stopped",
+   "reason": "client"|"session_closed"|"user"|"opt_out"|"system"|"encoder"|"service_stopped"}`.
+
+MEDIA frames:
+
+```
+MEDIA payload: +-------------+---------+----------+---------------+------+
+               | stream u32  | type u8 | flags u8 | pts_us u64    | data |
+               +-------------+---------+----------+---------------+------+
+type 1: H.264 codec config (SPS and PPS, Annex B)
+type 2: H.264 access unit (Annex B)
+type 3: a JPEG picture (always a key frame)
+flags bit 0 = KEY: decodes on its own (an H.264 sync frame; every JPEG)
+```
+
+- H.264 comes from MediaCodec (`video/avc`); a config frame is sent before
+  the first key frame and again before the key frame after any drop.
+  `pts_us` is the encoder's presentation time in microseconds. A still
+  screen repeats its last picture at least four times a second.
+- JPEG pictures come from an ImageReader at most `max_fps` a second, only
+  when the screen changed.
+- **Backpressure, never delay.** At most 6 MEDIA frames (8 MiB) wait for a
+  session's writer; a picture beyond that is dropped, the encoder is asked
+  for a key frame, and every H.264 picture until it is dropped too - so a
+  slow client sees fewer pictures, never older ones. A client that reads
+  nothing for 60 s is closed (`slow_reader`). A client should keep only
+  the newest decoded picture as well.
+
+### Input
+
+Needs `control` and the accessibility service (`service_disabled`
+otherwise). At most 50 input requests a second per session
+(`rate_limited`, `retry_after_ms`). Coordinates are display pixels of the
+current rotation (`display` in `hello`/`status`, or the stream's
+`screen.format` scaled back); each 0..100000.
+
+- `input.tap` `{point: [x, y]}` → `{}` once Android has played it;
+- `input.long_press` `{point: [x, y], [duration_ms: 400..10000 = 600]}`;
+- `input.swipe` `{points: [[x, y], ...] (2..64), [duration_ms: 1..10000 = 300]}`;
+- `input.global` `{action}`: `back`, `home`, `recents`, `notifications`,
+  `quick_settings`, `power_dialog`, `lock_screen`, `screenshot` (the last
+  two need Android 9; `not_implemented` below);
+- `input.text` `{text (1..10000 UTF-16 units, no NUL, no unpaired
+  surrogate), [mode: "set"|"append" = "set"]}`: into the field that has the
+  input focus (`no_focus` without one). A password field is written into,
+  never read (`append` there is `bad_request`, field `mode`).
+
+A gesture Android cancels answers `gesture_failed`. Key events other than
+the global actions are not possible through accessibility: a client sends
+them with `adb shell input keyevent`.
+
+### Not in revision 3 (planned)
+
+Reading the screen's UI tree (`ui.tree`, its own switch `read`), the
+clipboard both ways (`clipboard.*`, switch `clipboard`) and the CA
+certificate list (`certs.list`) are designed in axross-android-buddy's
+SPEC (section 5) and come in a later revision; their capabilities are not
+in `hello` until then.

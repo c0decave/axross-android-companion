@@ -14,9 +14,12 @@ public final class Protocol {
      * "pending" in sms.status, client_ref in the sms.* events, backup.ack;
      * 2 (companion 0.1.3) - "next_id" and "dropped_through" in hello's and
      * status's "sends" and in sms.status's not_found, the capability
-     * sms.dropped.
+     * sms.dropped; 3 (companion 0.2.0) - the screen stream (MEDIA frames,
+     * screen.*), input through the accessibility service (input.*), hello's
+     * "optins", "accessibility" and "display", and the capabilities screen,
+     * screen.jpeg, screen.h264 and input.
      */
-    public static final int REVISION = 2;
+    public static final int REVISION = 3;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
 
     /** The abstract socket's name (localabstract:axross-companion). */
@@ -45,7 +48,15 @@ public final class Protocol {
             "contacts", "contacts.photo", "threads", "messages", "messages.search",
             "message.mark_read", "message.delete", "sms.send", "sms.status", "mms.parts",
             "mms.part_data", "subscribe", "subscriptions", "backup.export", "backup.restore",
-            "sms.refs", "backup.ack", "sms.dropped"));
+            "sms.refs", "backup.ack", "sms.dropped",
+            // revision 3: each needs its switch on the phone (hello's "optins")
+            "screen", "screen.jpeg", "screen.h264", "input"));
+
+    /**
+     * The phone-side switches of revision 3, all off until the phone's user
+     * turns them on in the app (no request, intent or extra can).
+     */
+    public static final List<String> OPTINS = Collections.unmodifiableList(Arrays.asList("screen", "control"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+Protocol 2, revision 3: the screen and input for axross-android-buddy
+(docs/PROTOCOL.md, section 11). Additions a client of revision 2 can
+ignore; `protocol` stays 2. **Everything new is off** until the phone's
+user turns it on in the app; there is still no network permission.
+
+- Two switches in the app, "Share the screen with the computer" and "Let
+  the computer tap, swipe and type", off by default. Nothing but a tap in
+  the app sets them; turning one off stops what it allowed at once.
+- The screen stream: `screen.prepare`, `screen.start`, `screen.stop`,
+  `screen.keyframe`; a new frame kind MEDIA (`0x03`) on the session that
+  started the stream only; H.264 (MediaCodec) or JPEG pictures; the events
+  `screen.state`, `screen.format`, `screen.stats`. Android's consent dialog
+  before every stream (`ScreenCaptureActivity`, started by the shell, DUMP
+  like `ShellStartActivity`); a foreground service of type mediaProjection
+  with its own notification and Stop. A slow client gets fewer pictures,
+  never a growing delay (at most 6 queued, then dropped to the next key
+  frame).
+- Input through an accessibility service (`ControlService`), which only
+  the user can enable in Settings: `input.tap`, `input.long_press`,
+  `input.swipe`, `input.global` (back, home, recents, notifications, quick
+  settings, power dialog, lock, screenshot), `input.text` into the focused
+  field (a password field written into, never read). 50 requests a second
+  per session. An ongoing notification with "Turn off" while it is on.
+- `hello` and `status`: `"revision": 3`, `optins`, `accessibility`,
+  `display`; capabilities `screen`, `screen.jpeg`, `screen.h264`, `input`;
+  error codes `opt_in_required`, `service_disabled`, `consent_required`,
+  `no_focus`, `gesture_failed`.
+- New permission: `FOREGROUND_SERVICE_MEDIA_PROJECTION` only.
+
 ## 0.1.3 (2026-11-26)
 
 Protocol 2, revision 2: additions that a client of revision 1 (companion

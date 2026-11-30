@@ -20,6 +20,9 @@ public final class Notes {
     static final int ID_SERVICE = 1;
     static final int ID_RESTORE = 2;
     static final int ID_DEFAULT_APP = 3;
+    /** Revision 3: screen sharing (ScreenService) and remote control (ControlService). */
+    static final int ID_SCREEN = 4;
+    static final int ID_CONTROL = 5;
 
     private Notes() {
     }
