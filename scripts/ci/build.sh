@@ -80,7 +80,7 @@ fi
 gradle_run tests 1 testDebugUnitTest
 gradle_run apk 1 assembleDebug
 gradle_run lint 0 lintDebug
-LINT_XML=$(find android/app/build/reports -name 'lint-results-debug.xml' | head -1 || true)
+LINT_XML=$(find android/app/build/reports -name 'lint-results-debug.xml' -print -quit)
 if [ -n "$LINT_XML" ]; then
     python3 -I - "$LINT_XML" <<'EOF'
 import sys
@@ -116,7 +116,7 @@ if grep -q -E 'INTERNET|NETWORK_STATE' "$RUNNER_TEMP/permissions.txt"; then
     annotate error "permissions" "the APK asks for network access"
     exit 1
 fi
-MERGED=$(find android/app/build/intermediates -path '*debug*' -name AndroidManifest.xml -path '*merged_manifest*' | head -1)
+MERGED=$(find android/app/build/intermediates -path '*debug*' -name AndroidManifest.xml -path '*merged_manifest*' -print -quit)
 if [ -z "$MERGED" ]; then
     annotate error "manifest" "no merged manifest found"
     exit 1
