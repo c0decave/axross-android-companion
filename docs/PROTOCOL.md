@@ -939,6 +939,15 @@ display as it is when the request comes (`bad_request`, field `point` or
   input focus (`no_focus` without one). A password field is written into,
   never read (`append` there is `bad_request`, field `mode`).
 
+Every `input.*` request may carry `not_after_ms` (an integer ≥ 0): the
+time after `hello` (on the companion's clock, from when it read `hello`)
+past which the input must not be done. Input that arrives, or waits in the
+queue, past it is answered `expired` and nothing is done - a client whose
+link stalled is never surprised by its taps landing seconds later. A
+companion that checks it says so with the capability `input.expiry`; a
+client counts from just before it sent `hello`, so the link's constant
+delay cancels out and only a stall counts.
+
 A gesture Android cancels answers `gesture_failed`. Key events other than
 the global actions are not possible through accessibility: a client sends
 them with `adb shell input keyevent`.

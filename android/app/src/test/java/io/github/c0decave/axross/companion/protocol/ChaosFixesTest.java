@@ -1,0 +1,61 @@
+package io.github.c0decave.axross.companion.protocol;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.junit.Test;
+
+/** The buddy's chaos review: what the companion must do on a flaky link. */
+public class ChaosFixesTest {
+    private static Map<String, Object> req(long id, String method, Map<String, Object> params) {
+        return Json.obj("id", id, "method", method, "params", params);
+    }
+
+    private static String code(Map<String, Object> r) {
+        Object e = r.get("error");
+        return e == null ? null : (String) ((Map<?, ?>) e).get("code");
+    }
+
+    /**
+     * BUG-15: input that arrives (a stalled link let go) past its
+     * "not_after_ms" is refused as expired and never handed to the handler;
+     * in time, it is done.
+     */
+    @Test
+    public void lateInputIsRefusedNotDone() throws Exception {
+        AtomicLong clock = new AtomicLong(5_000_000);
+        Session.clock = clock::get;
+        try (Wire w = new Wire()) {
+            SessionTest.Echo echo = new SessionTest.Echo();
+            w.start(echo);
+            w.handshake();
+            clock.addAndGet(2_000);
+            w.send(req(3, "input.tap", Json.obj("point", Arrays.asList(10L, 10L), "not_after_ms", 1_500L)));
+            Map<String, Object> r = w.nextJson();
+            assertEquals("expired", code(r));
+            assertNull("the handler saw it", echo.lastCall);
+            w.send(req(4, "input.tap", Json.obj("point", Arrays.asList(10L, 10L), "not_after_ms", 2_500L)));
+            r = w.nextJson();
+            assertEquals(Boolean.TRUE, r.get("ok"));
+            assertEquals("input.tap", echo.lastCall.method);
+            // without it: done as before
+            w.send(req(5, "input.tap", Json.obj("point", Arrays.asList(10L, 10L))));
+            assertEquals(Boolean.TRUE, w.nextJson().get("ok"));
+            // a bad value is a bad request
+            w.send(req(6, "input.tap", Json.obj("point", Arrays.asList(10L, 10L), "not_after_ms", "soon")));
+            assertEquals("bad_request", code(w.nextJson()));
+        } finally {
+            Session.clock = () -> System.nanoTime() / 1_000_000L;
+        }
+    }
+
+    @Test
+    public void theCapabilityIsSaid() {
+        assertTrue(Protocol.CAPABILITIES.contains("input.expiry"));
+    }
+}

@@ -26,6 +26,8 @@ public final class ErrorCode {
     public static final String CONSENT_REQUIRED = "consent_required";
     public static final String NO_FOCUS = "no_focus";
     public static final String GESTURE_FAILED = "gesture_failed";
+    /** Input that came after its "not_after_ms": refused, not done. */
+    public static final String EXPIRED = "expired";
 
     private ErrorCode() {
     }

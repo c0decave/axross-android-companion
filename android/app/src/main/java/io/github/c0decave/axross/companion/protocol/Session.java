@@ -89,11 +89,24 @@ public final class Session {
         private volatile Object attachment;
         private final List<Runnable> whenAnswered = new java.util.concurrent.CopyOnWriteArrayList<>();
         private volatile RequestException failure;
+        /**
+         * Input's "not_after_ms" (counted from hello on this session's
+         * clock), or -1: past it the input is refused, never done late
+         * (buddy chaos BUG-15).
+         */
+        volatile long notAfterMs = -1;
 
         Call(long id, String method, Object value) {
             this.id = id;
             this.method = method;
             this.value = value;
+        }
+
+        /** Whether this input came (or waited) past its "not_after_ms". */
+        public boolean expired() {
+            long n = notAfterMs;
+            long h = helloAtMs;
+            return n >= 0 && h >= 0 && clock.getAsLong() - h > n;
         }
 
         public Session session() {
@@ -191,6 +204,8 @@ public final class Session {
 
     private int inFlight;
     private volatile boolean helloDone;
+    /** When hello came ({@link #clock}): input's expiry counts from here. */
+    private volatile long helloAtMs = -1;
     private volatile boolean authenticated;
     /** After hello: the proof auth must bring (never logged). */
     private String expectedProof;
@@ -377,6 +392,15 @@ public final class Session {
             default:
                 break;
         }
+        long notAfter = -1;
+        if (method.startsWith("input.")) {
+            try {
+                notAfter = params.optLong("not_after_ms", -1, -1, Long.MAX_VALUE);
+            } catch (RequestException e) {
+                reply(id, e);
+                return;
+            }
+        }
         synchronized (lock) {
             if (inFlight >= Protocol.MAX_IN_FLIGHT) {
                 reply(id, new RequestException(ErrorCode.BUSY, "too many requests in flight"));
@@ -385,6 +409,7 @@ public final class Session {
             inFlight++;
         }
         final Call call = new Call(id, method, value);
+        call.notAfterMs = notAfter;
         try {
             handler.arrived(this, call);
         } catch (RuntimeException e) {
@@ -404,6 +429,11 @@ public final class Session {
 
     private void execute(Call call) {
         try {
+            // input that arrived, or waited in the queue, past its time
+            if (call.expired()) {
+                call.fail(new RequestException(ErrorCode.EXPIRED, "the input came too late: not done"));
+                return;
+            }
             handler.handle(this, call);
             if (!call.answered()) {
                 log.warn("session " + number + ": " + call.method + " gave no answer");
@@ -446,6 +476,7 @@ public final class Session {
             close(null, false);
             return;
         }
+        helloAtMs = clock.getAsLong();
         clientName = hello.client == null ? "" : hello.client;
         clientVersion = hello.clientVersion == null ? "" : hello.clientVersion;
         String companionNonce = Tokens.nonce();

@@ -50,7 +50,9 @@ public final class Protocol {
             "mms.part_data", "subscribe", "subscriptions", "backup.export", "backup.restore",
             "sms.refs", "backup.ack", "sms.dropped",
             // revision 3: each needs its switch on the phone (hello's "optins")
-            "screen", "screen.jpeg", "screen.h264", "input", "clipboard.set"));
+            "screen", "screen.jpeg", "screen.h264", "input", "clipboard.set",
+            // input's "not_after_ms" is checked (buddy chaos BUG-15)
+            "input.expiry"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
