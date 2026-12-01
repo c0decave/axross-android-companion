@@ -389,16 +389,23 @@ final class Backend implements Session.Handler {
      * set on the main thread, answered once it is set.
      */
     private void setClipboard(String text) throws Exception {
+        // one state, changed only by compare-and-set (buddy review 3, C6):
+        // the main thread claims it before setting, the waiter gives up
+        // only while nothing was claimed - so "could not be set" is never
+        // said of a clip that is set after all
+        final int waiting = 0;
+        final int setting = 1;
+        final int givenUp = 2;
+        final int set = 3;
+        final int failed = 4;
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicBoolean ok = new java.util.concurrent.atomic.AtomicBoolean();
-        // (answered "could not be set" after the wait: then it is not set
-        // later either - review 2, C6)
-        java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(waiting);
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-            if (late.get()) {
+            if (!state.compareAndSet(waiting, setting)) {
                 done.countDown();
                 return;
             }
+            boolean ok = false;
             try {
                 android.content.ClipboardManager cm = service.getSystemService(android.content.ClipboardManager.class);
                 android.content.ClipData clip = android.content.ClipData.newPlainText("axross", text);
@@ -408,18 +415,26 @@ final class Backend implements Session.Handler {
                     clip.getDescription().setExtras(extras);
                 }
                 cm.setPrimaryClip(clip);
-                ok.set(true);
+                ok = true;
             } catch (RuntimeException e) {
                 L.w("the clipboard could not be set", e);
             } finally {
+                state.set(ok ? set : failed);
                 done.countDown();
             }
         });
-        if (!done.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
-            late.set(true);
+        if (!done.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                && !state.compareAndSet(waiting, givenUp)) {
+            // (the main thread took it just now: its answer is waited for)
+            done.await(2, java.util.concurrent.TimeUnit.SECONDS);
         }
-        if (!ok.get()) {
-            throw new RequestException(ErrorCode.INTERNAL, "the clipboard could not be set");
+        switch (state.get()) {
+            case set:
+                return;
+            case setting:
+                throw new RequestException(ErrorCode.INTERNAL, "the clipboard did not answer: it may be set");
+            default:
+                throw new RequestException(ErrorCode.INTERNAL, "the clipboard could not be set");
         }
     }
 

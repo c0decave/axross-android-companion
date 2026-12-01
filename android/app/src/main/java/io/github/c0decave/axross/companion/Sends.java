@@ -52,7 +52,10 @@ final class Sends {
     private Sends(SendStore store) {
         this.store = store;
         this.tracker = new SendTracker(store,
-                new RateLimiter(Protocol.SENDS_PER_MINUTE, Protocol.SENDS_PER_HOUR, System::currentTimeMillis));
+                // (monotonic, deep sleep counted: a clock set forward never
+                // clears the windows - buddy review 3, J7)
+                new RateLimiter(Protocol.SENDS_PER_MINUTE, Protocol.SENDS_PER_HOUR,
+                        android.os.SystemClock::elapsedRealtime));
     }
 
     static synchronized Sends get(Context context) {

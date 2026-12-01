@@ -185,7 +185,8 @@ public final class SendTracker {
         if (mine == null) {
             mine = attach(call, clientRef);
         }
-        long deadline = System.currentTimeMillis() + WAIT_MS;
+        // (monotonic: buddy review 3, J7)
+        long deadline = System.nanoTime() / 1_000_000L + WAIT_MS;
         synchronized (this) {
             while (true) {
                 if (mine.owner) {
@@ -206,7 +207,7 @@ public final class SendTracker {
                     }
                 }
                 while (!first.done) {
-                    long left = deadline - System.currentTimeMillis();
+                    long left = deadline - System.nanoTime() / 1_000_000L;
                     if (left <= 0) {
                         throw new RequestException(ErrorCode.INTERNAL, "the first request with this client_ref did not end");
                     }
