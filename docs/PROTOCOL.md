@@ -193,6 +193,7 @@ connection, or the companion closes it (`handshake_timeout`).
   "default_sms_app": false,
   "permissions": {"READ_SMS": true, "SEND_SMS": true, "RECEIVE_SMS": true, "READ_CONTACTS": true, "READ_PHONE_STATE": true, "POST_NOTIFICATIONS": true},
   "sends": {"store": "6feebacd6df89e21d7171200838883d5", "keep_ms": 86400000, "next_id": 1530497217, "dropped_through": 1530496950},
+  "session": "3f9c0e1a7b2d4c55:7",
   "auth": {"companion_nonce": "<64 hex>", "proof": "<64 hex>"}
 }}
 ```
@@ -264,6 +265,9 @@ connection, or the companion closes it (`handshake_timeout`).
   out under, and ids only grow, so every send accepted after this `hello`
   - in this session or any other - has an id of at least `next_id`. A
   client records it per session (section 7, `sms.status`).
+- `session`: this session's name, "<instance>:<number>" (the instance is
+  new with every start of the companion): `sms.status`'s `not_found` lists
+  the sessions still open by it (section 6, `sms.status`).
 - `sends.dropped_through` (revision 2): the highest send id the store has
   ever dropped, for any reason (older than `keep_ms` and the grace by the
   phone's clock, the 5000-send cap, ...), or `0` if it never dropped one.
@@ -569,7 +573,7 @@ service does not run (a receiver in the app's manifest takes them).
   `data` is
 
   ```json
-  {"code": "not_found", "message": "...", "data": {"store": "6feebacd6df89e21d7171200838883d5", "dropped_through": 1530496950}}
+  {"code": "not_found", "message": "...", "data": {"store": "6feebacd6df89e21d7171200838883d5", "dropped_through": 1530496950, "open_sessions": ["3f9c0e1a7b2d4c55:7"]}}
   ```
 
   `store` and `dropped_through` as in `hello` (section 4), read after the
@@ -585,7 +589,18 @@ service does not run (a receiver in the app's manifest takes them).
   means **"never accepted", "not sent"** exactly when
 
   - `data.store` is the `sends.store` of that session's `hello`, and
-  - `data.dropped_through < F`.
+  - `data.dropped_through < F`, and
+  - the session that carried the request is closed: its name (`hello`'s
+    `session`, "<instance>:<number>") is not in `data.open_sessions`.
+
+  `open_sessions` lists the sessions whose reader still runs, taken
+  before the store is asked. A request is noted ("checking") when its
+  session reads it, so once that session's reader has ended nothing of it
+  can still arrive - while it runs, a request may still be on its way (a
+  stalled transport, a connection the client already gave up), and the
+  client must keep saying "unknown". A client never proves "not sent" by
+  waiting (buddy chaos BUG-08). A companion that does not send
+  `open_sessions` (or `session`) proves nothing.
 
   Otherwise (`dropped_through ≥ F`: something of that session's sends or
   after them may have been dropped; another `store`: the store was lost)

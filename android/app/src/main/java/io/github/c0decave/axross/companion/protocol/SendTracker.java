@@ -362,12 +362,17 @@ public final class SendTracker {
      * it counts every send that was gone by then.
      */
     public synchronized Map<String, Object> statusByRef(String clientRef) throws RequestException {
+        // the sessions still reading, taken BEFORE the store is asked: one
+        // not among them had read (and noted) all its requests by then
+        List<Object> open = Session.reading();
         Map<String, Object> st = status(clientRef);
         if (st != null) {
             return st;
         }
+        Map<String, Object> data = new java.util.LinkedHashMap<>(store.notFound());
+        data.put("open_sessions", open);
         throw new RequestException(ErrorCode.NOT_FOUND,
-                "no send with this client_ref (never accepted, or dropped: see dropped_through)", store.notFound());
+                "no send with this client_ref (never accepted, or dropped: see dropped_through)", data);
     }
 
     private Map<String, Object> status(SendStore.Send s) {

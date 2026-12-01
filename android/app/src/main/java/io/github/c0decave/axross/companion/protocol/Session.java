@@ -187,6 +187,25 @@ public final class Session {
 
     /** A session's number: for the log and to route a send's events back. */
     public final long number = NUMBERS.incrementAndGet();
+
+    /** This run of the companion (a session's name is unique across restarts). */
+    public static final String INSTANCE = Tokens.nonce().substring(0, 16);
+    /**
+     * The sessions whose reader still runs: a request of any other one can
+     * no longer arrive, so a send it carried that the store does not know
+     * was never accepted (buddy chaos BUG-08: proven causally, no timer).
+     */
+    private static final java.util.Set<String> READING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** "instance:number": hello's "session". */
+    public String name() {
+        return INSTANCE + ":" + number;
+    }
+
+    /** The names of the sessions still reading (sms.status's not_found). */
+    public static List<Object> reading() {
+        return new ArrayList<Object>(READING);
+    }
     /** The peer's uid (as the peer check found it). */
     public final int peerUid;
 
@@ -271,6 +290,7 @@ public final class Session {
     public void run() {
         String reason = null;
         boolean notify = false;
+        READING.add(name());
         try {
             final OutputStream out = transport.output();
             Thread writer = new Thread(new Runnable() {
@@ -312,6 +332,8 @@ public final class Session {
             reason = "protocol_error";
             notify = true;
         } finally {
+            // (every request read is noted by now: arrived() runs on this thread)
+            READING.remove(name());
             close(reason, notify);
         }
     }
@@ -482,6 +504,7 @@ public final class Session {
         String companionNonce = Tokens.nonce();
         Map<String, Object> result = Json.obj("protocol", (long) version);
         result.putAll(handler.hello(this, hello));
+        result.put("session", name());
         result.put("auth", Json.obj("companion_nonce", companionNonce,
                 "proof", Tokens.companionProof(token, hello.clientNonce, companionNonce)));
         synchronized (lock) {

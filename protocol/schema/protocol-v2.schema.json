@@ -363,7 +363,8 @@
   "service_disabled",
   "consent_required",
   "no_focus",
-  "gesture_failed"
+  "gesture_failed",
+  "expired"
  ],
  "x-error-data": {
   "sms.status": {

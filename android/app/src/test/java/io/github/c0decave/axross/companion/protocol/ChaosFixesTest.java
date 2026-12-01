@@ -58,4 +58,29 @@ public class ChaosFixesTest {
     public void theCapabilityIsSaid() {
         assertTrue(Protocol.CAPABILITIES.contains("input.expiry"));
     }
+
+    /**
+     * BUG-08: hello names the session; it counts as open (its requests may
+     * still arrive) exactly while its reader runs.
+     */
+    @Test
+    public void aSessionIsOpenWhileItsReaderRuns() throws Exception {
+        String name;
+        Wire w = new Wire();
+        try {
+            w.start(new SessionTest.Echo());
+            Map<String, Object> hello = w.handshake();
+            name = (String) hello.get("session");
+            assertEquals(w.session.name(), name);
+            assertTrue(name.startsWith(Session.INSTANCE + ":"));
+            assertTrue(Session.reading().contains(name));
+        } finally {
+            w.close();
+        }
+        long until = System.currentTimeMillis() + 5_000;
+        while (Session.reading().contains(name) && System.currentTimeMillis() < until) {
+            Thread.sleep(20);
+        }
+        assertTrue("still reading after its connection ended", !Session.reading().contains(name));
+    }
 }
