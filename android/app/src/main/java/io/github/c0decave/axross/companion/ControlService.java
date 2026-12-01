@@ -239,16 +239,22 @@ public final class ControlService extends AccessibilityService {
     }
 
     /**
-     * The conversation a field is in (buddy review 5, N5-L4): the chat's
-     * title - the topmost text of the window's top fifth above the field,
-     * as a toolbar shows it (found by place, not by a class name, which
-     * androidx and Compose toolbars do not report; a subtitle such as
-     * "online" or "typing…" lies below it and is left out, so it changing
-     * never breaks a typing run) - the window's and pane's titles, the
-     * view-id path from the window's root to the field, and the window.
-     * At most 400 nodes are looked at. Two chats with the same title in a
-     * reused view still hash the same: accessibility shows nothing else
-     * that tells them apart (said to the computer as the kind).
+     * The conversation a field is in (buddy review 5, N5-L4; review 6,
+     * N6-L3): the chat's title - the topmost text of the window's top fifth
+     * above the field and over the field's own column (a two-pane layout's
+     * list header beside it is not the chat's), its first line only (a
+     * Compose header merges title and subtitle), from a node's text or,
+     * for a header container that draws its text itself (Telegram), its
+     * description up to the first ", " - found by place, not by a class
+     * name, which androidx and Compose toolbars do not report. Texts that
+     * are known not to be a title (a call bar, a timer, a date chip, a
+     * pinned-message label, an app or tab name: {@code Messenger.notATitle})
+     * are passed over - and when one of them tops the band, the title found
+     * below it is not trusted ("window"). Also the window's and pane's
+     * titles, the view-id path from the window's root to the field, and
+     * the window. At most 400 nodes are looked at. Two chats with the same
+     * title in a reused view still hash the same: accessibility shows
+     * nothing else that tells them apart.
      */
     static Conversation conversation(AccessibilityNodeInfo field) {
         android.view.accessibility.AccessibilityWindowInfo w = field.getWindow();
@@ -256,14 +262,19 @@ public final class ControlService extends AccessibilityService {
         String windowTitle = w == null ? "" : io.github.c0decave.axross.companion.protocol.Messenger.normal(w.getTitle());
         String pane = "";
         String title = "";
+        boolean doubt = false;
         if (root != null) {
             android.graphics.Rect wb = new android.graphics.Rect();
             root.getBoundsInScreen(wb);
             android.graphics.Rect fb = new android.graphics.Rect();
             field.getBoundsInScreen(fb);
             int band = wb.top + Math.max(1, wb.height() / 5);
+            int slack = fb.width() / 4;
+            int colLeft = fb.left - slack;
+            int colRight = fb.right + slack;
             int bestTop = Integer.MAX_VALUE;
             int bestLeft = Integer.MAX_VALUE;
+            int skippedTop = Integer.MAX_VALUE;
             java.util.ArrayDeque<AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
             todo.add(root);
             int seen = 0;
@@ -274,13 +285,27 @@ public final class ControlService extends AccessibilityService {
                     pane = io.github.c0decave.axross.companion.protocol.Messenger.normal(n.getPaneTitle());
                 }
                 CharSequence t = n.getText();
+                if (t == null && n.getChildCount() > 0 && n.getContentDescription() != null) {
+                    // (a header container that draws its own text)
+                    String d = n.getContentDescription().toString();
+                    int comma = d.indexOf(", ");
+                    t = comma > 0 ? d.substring(0, comma) : d;
+                }
                 if (t != null && !n.isEditable() && !n.isPassword() && n.isVisibleToUser()) {
                     android.graphics.Rect r = new android.graphics.Rect();
                     n.getBoundsInScreen(r);
+                    int mid = (r.left + r.right) / 2;
                     if (!r.isEmpty() && r.top < band && r.bottom <= fb.top
-                            && (r.top < bestTop || (r.top == bestTop && r.left < bestLeft))) {
-                        String s = io.github.c0decave.axross.companion.protocol.Messenger.normal(t);
-                        if (!s.isEmpty()) {
+                            && mid >= colLeft && mid <= colRight) {
+                        String raw = t.toString();
+                        int nl = raw.indexOf('\n');
+                        String s = io.github.c0decave.axross.companion.protocol.Messenger.normal(
+                                nl >= 0 ? raw.substring(0, nl) : raw);
+                        if (s.isEmpty()) {
+                            // (nothing)
+                        } else if (io.github.c0decave.axross.companion.protocol.Messenger.notATitle(s)) {
+                            skippedTop = Math.min(skippedTop, r.top);
+                        } else if (r.top < bestTop || (r.top == bestTop && r.left < bestLeft)) {
                             title = s;
                             bestTop = r.top;
                             bestLeft = r.left;
@@ -294,6 +319,7 @@ public final class ControlService extends AccessibilityService {
                     }
                 }
             }
+            doubt = !title.isEmpty() && skippedTop < bestTop;
         }
         StringBuilder path = new StringBuilder();
         AccessibilityNodeInfo p = field;
@@ -302,8 +328,8 @@ public final class ControlService extends AccessibilityService {
             path.insert(0, (id == null ? "?" : id) + "/");
             p = p.getParent();
         }
-        String kind = !title.isEmpty() ? "title"
-                : (!pane.isEmpty() || !windowTitle.isEmpty()) ? "window" : "none";
+        String kind = !title.isEmpty() && !doubt ? "title"
+                : (!title.isEmpty() || !pane.isEmpty() || !windowTitle.isEmpty()) ? "window" : "none";
         String hash = io.github.c0decave.axross.companion.protocol.Messenger.name(
                 windowTitle, pane, title, path.toString(), String.valueOf(field.getWindowId()));
         return new Conversation(hash, kind);
@@ -365,6 +391,97 @@ public final class ControlService extends AccessibilityService {
         same(token);
     }
 
+    /**
+     * input.key (buddy review 6, N6-L1/L2): an editing key {@code count}
+     * times in the bound field, made here right after the check - in one
+     * call, so no key can land in another field between the two. Backspace
+     * and Delete take a character (or the selection) away by a set of the
+     * text, the arrows, Home and End move the selection (Home/End: to the
+     * field's start or end), up and down by a line. Never in a password
+     * field (its text is not read): the computer sets that whole.
+     */
+    void key(String token, String key, int count) throws RequestException {
+        checkAllowed();
+        AccessibilityNodeInfo f = same(token);
+        if (f.isPassword()) {
+            throw RequestException.bad("field", "a password field's text is not read: it is set whole");
+        }
+        for (int i = 0; i < count; i++) {
+            f.refresh();
+            CharSequence cs = f.isShowingHintText() ? null : f.getText();
+            String text = cs == null ? "" : cs.toString();
+            int len = text.length();
+            int a = f.getTextSelectionStart();
+            int b = f.getTextSelectionEnd();
+            if (a < 0 || b < 0) {
+                a = len;
+                b = len;
+            }
+            int lo = Math.max(0, Math.min(Math.min(a, b), len));
+            int hi = Math.max(lo, Math.min(Math.max(a, b), len));
+            switch (key) {
+                case "backspace":
+                    if (lo != hi) {
+                        setText(f, text.substring(0, lo) + text.substring(hi), lo);
+                    } else if (lo > 0) {
+                        int start = text.offsetByCodePoints(lo, -1);
+                        setText(f, text.substring(0, start) + text.substring(lo), start);
+                    }
+                    break;
+                case "delete":
+                    if (lo != hi) {
+                        setText(f, text.substring(0, lo) + text.substring(hi), lo);
+                    } else if (lo < len) {
+                        int end = text.offsetByCodePoints(lo, 1);
+                        setText(f, text.substring(0, lo) + text.substring(end), lo);
+                    }
+                    break;
+                case "left":
+                    select(f, lo != hi ? lo : (lo > 0 ? text.offsetByCodePoints(lo, -1) : 0));
+                    break;
+                case "right":
+                    select(f, lo != hi ? hi : (hi < len ? text.offsetByCodePoints(hi, 1) : len));
+                    break;
+                case "home":
+                    select(f, 0);
+                    break;
+                case "end":
+                    select(f, len);
+                    break;
+                case "up":
+                case "down": {
+                    Bundle args = new Bundle();
+                    args.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT,
+                            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE);
+                    args.putBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN, false);
+                    f.performAction("up".equals(key)
+                            ? AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY
+                            : AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, args);
+                    break;
+                }
+                default:
+                    throw RequestException.bad("key", "no such key");
+            }
+        }
+    }
+
+    private static void setText(AccessibilityNodeInfo f, String value, int cursor) throws RequestException {
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        if (!f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            throw new RequestException(ErrorCode.GESTURE_FAILED, "the field did not take the edit");
+        }
+        select(f, cursor);
+    }
+
+    /** The cursor to {@code at} (a set of the text puts it at the end). */
+    private static void select(AccessibilityNodeInfo f, int at) {
+        Bundle args = new Bundle();
+        args.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at);
+        args.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at);
+        f.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args);
+    }
+
     /** Revision 4 (input.enter): the IME's action (send) in the bound field. */
     void enter(String token) throws RequestException {
         checkAllowed();
@@ -414,7 +531,21 @@ public final class ControlService extends AccessibilityService {
             if (again != null) {
                 now = again;
             }
-            value = (now == null ? "" : now.toString()) + t.text;
+            // at the cursor (over a selection), as typing on the phone goes
+            // - not always at the end (buddy review 6, N6-L4); no cursor
+            // known: at the end
+            String was = now == null ? "" : now.toString();
+            int len = was.length();
+            int a = focus.getTextSelectionStart();
+            int b = focus.getTextSelectionEnd();
+            if (a < 0 || b < 0 || now == null) {
+                a = len;
+                b = len;
+            }
+            int lo = Math.max(0, Math.min(Math.min(a, b), len));
+            int hi = Math.max(lo, Math.min(Math.max(a, b), len));
+            setText(focus, was.substring(0, lo) + t.text + was.substring(hi), lo + t.text.length());
+            return;
         }
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);

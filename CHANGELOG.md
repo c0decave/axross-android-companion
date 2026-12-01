@@ -78,6 +78,16 @@ user turns it on in the app; there is still no network permission.
   limit. `clipboard.get`: each read has its own answer (a late worker
   never answers a later request), one worker at a time, the picture's
   stream closed at its deadline.
+- From buddy review 6: `input.key {field, key, count}` (capability
+  `input.key`): Backspace, Delete, the arrows, Home/End made in the bound
+  field by the companion right after its check, in one call - no gap in
+  which a key by ADB could land in another chat; held-down repeats come as
+  one call with a count. `input.text`'s append inserts at the cursor. The
+  title by its place takes only the field's own column (two-pane
+  layouts), the first line of a merged header, a header container's
+  description, and passes over known non-titles (call bar, timer, date
+  chip, pinned message, app/list headers; `Messenger.notATitle`), not
+  trusting a title under one ("window").
 
 ## 0.1.3 (2026-11-26)
 

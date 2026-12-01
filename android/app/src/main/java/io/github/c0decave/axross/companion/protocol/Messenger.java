@@ -47,6 +47,24 @@ public final class Messenger {
         }
     }
 
+    /** input.key's field, key and count (buddy review 6). */
+    public static final class EditKey {
+        public final String field;
+        public final String key;
+        public final int count;
+
+        EditKey(String field, String key, int count) {
+            this.field = field;
+            this.key = key;
+            this.count = count;
+        }
+    }
+
+    /** The editing keys input.key makes. */
+    public static final String[] EDIT_KEYS = {
+        "backspace", "delete", "left", "right", "up", "down", "home", "end"
+    };
+
     /** screen.keep_awake's wish. */
     public static final class Awake {
         public final boolean on;
@@ -73,6 +91,7 @@ public final class Messenger {
             case "input.focus":
             case "input.enter":
             case "input.check":
+            case "input.key":
             case "window.foreground":
             case "clipboard.get":
             case "clipboard.clear":
@@ -92,6 +111,7 @@ public final class Messenger {
             case "input.focus":
             case "input.enter":
             case "input.check":
+            case "input.key":
                 return "control";
             case "window.foreground":
                 return "screen";
@@ -129,6 +149,13 @@ public final class Messenger {
             case "clipboard.clear":
             case "notifications.list":
                 return Requests.NONE;
+            case "input.key": {
+                String f = p.reqString("field", 32, 32);
+                if (!hex(f)) {
+                    throw RequestException.bad("field", "field must be 32 hex digits");
+                }
+                return new EditKey(f, p.reqEnum("key", EDIT_KEYS), p.optInt("count", 1, 1, 64));
+            }
             case "input.enter":
             case "input.check": {
                 String f = p.reqString("field", 32, 32);
@@ -170,6 +197,38 @@ public final class Messenger {
             }
         }
         return !s.isEmpty();
+    }
+
+    /** Texts that sit where a chat title does but are none (normalised, any case). */
+    private static final java.util.regex.Pattern NOT_A_TITLE = java.util.regex.Pattern.compile(
+            "(?iu)"
+            // a running call's bar and timer
+            + ".*(return to call|tap to return|ongoing call|zum anruf zurück|anruf läuft).*"
+            + "|\\d{1,2}:\\d{2}(:\\d{2})?"
+            // date chips
+            + "|today|yesterday|heute|gestern"
+            + "|\\d{1,4}[./-]\\d{1,2}([./-]\\d{1,4})?"
+            // (whole weekday names only, and month names only with a day:
+            // "Michael" or "May" stay titles)
+            + "|(monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+            + "|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(,? .*\\d.*)?"
+            + "|(january|february|march|april|may|june|july|august|september|october|november|december"
+            + "|januar|februar|märz|mai|juni|juli|oktober|dezember) \\d{1,2}(,? \\d{4})?"
+            + "|\\d{1,2}\\.? (january|february|march|april|may|june|july|august|september|october"
+            + "|november|december|januar|februar|märz|mai|juni|juli|oktober|dezember)( \\d{4})?"
+            // a pinned message's label
+            + "|pinned message|angepinnte nachricht|angeheftete nachricht"
+            // an app's or a list's own header
+            + "|whatsapp|signal|telegram|threema|element|messages|nachrichten|chats|search|suche|calls|anrufe"
+            + "|status|updates|communities|archived|archiviert");
+
+    /**
+     * Whether a text found where a chat title sits is known not to be one
+     * (buddy review 6, N6-L3): a call bar or timer, a date chip, a pinned
+     * message's label, an app's or a list's header.
+     */
+    public static boolean notATitle(String normalised) {
+        return normalised != null && NOT_A_TITLE.matcher(normalised).matches();
     }
 
     /**

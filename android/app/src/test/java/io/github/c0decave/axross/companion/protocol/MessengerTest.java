@@ -146,4 +146,25 @@ public class MessengerTest {
         assertEquals(Messenger.normal("Jose\u0301"), Messenger.normal("Jos\u00e9"));
         assertEquals("", Messenger.normal(null));
     }
+
+    /** Buddy review 6: input.key's parameters; texts that are no title. */
+    @Test
+    public void reviewSixMethods() throws Exception {
+        Messenger.EditKey k = (Messenger.EditKey) parse("input.key", "field", KEY, "key", "backspace", "count", 5);
+        assertEquals(KEY, k.field);
+        assertEquals("backspace", k.key);
+        assertEquals(5, k.count);
+        assertEquals(1, ((Messenger.EditKey) parse("input.key", "field", KEY, "key", "left")).count);
+        refused("key", "input.key", "field", KEY, "key", "tab");
+        refused("count", "input.key", "field", KEY, "key", "delete", "count", 65);
+        assertEquals("control", Messenger.optIn("input.key"));
+        assertTrue(Protocol.CAPABILITIES.contains("input.key"));
+        for (String no : new String[] {"Tap to return to call", "12:03", "Today", "Gestern", "12.03.2026",
+                "Montag, 1. Dezember 2026", "Pinned Message", "WhatsApp", "Chats", "Search"}) {
+            assertTrue(no, Messenger.notATitle(no));
+        }
+        for (String yes : new String[] {"Anna Schmidt", "Mama", "Michael", "May", "Doris", "Familie"}) {
+            assertFalse(yes, Messenger.notATitle(yes));
+        }
+    }
 }

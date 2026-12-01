@@ -62,7 +62,9 @@ public final class Protocol {
             "input.focus", "clipboard.get", "window.foreground", "share", "notifications",
             // (buddy review 4: Enter in the bound field, clearing the
             // clipboard, keeping the screen on for a session)
-            "input.enter", "clipboard.clear", "keep_awake", "input.check"));
+            "input.enter", "clipboard.clear", "keep_awake", "input.check",
+            // (buddy review 6: an editing key made here, after the check)
+            "input.key"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user

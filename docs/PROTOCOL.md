@@ -857,7 +857,8 @@ events `notification.posted` and `notification.removed`), the switches
 from buddy review 4, `input.enter`, `clipboard.clear`, `keep_awake` with
 the methods `input.enter`, `clipboard.clear`, `screen.keep_awake` and the
 switch `keep_awake`; from buddy review 5, `input.check` with the method
-`input.check` and `input.focus`'s `conversation`). A
+`input.check` and `input.focus`'s `conversation`; from buddy review 6,
+`input.key` with the method `input.key`). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
@@ -1030,16 +1031,27 @@ a switch of its own, off until the phone's user turns it on in the app:
   has the focus. The companion keeps, for the token, the field's node (its
   window and source node), its app and a hash of the conversation around
   it: the chat's title - the topmost text in the top fifth of the window,
-  above the field, as a toolbar shows it (found by its place: androidx and
+  above the field and over the field's own column (a two-pane layout's
+  list header beside it does not count), its first line only, from a
+  node's text or, for a header container drawing its own text, its
+  description up to the first ", " (found by its place: androidx and
   Compose toolbars report no "Toolbar" class), normalised (NFC, no
-  zero-width or direction marks, white space collapsed); a subtitle below
-  it ("online", "typing…") is not part of it - the window's and the pane's
-  titles, the view-id path from the window's root to the field, and the
-  window. `conversation` says how strong that is: `"title"` (a title was
-  found), `"window"` (only the window's or a pane's title), `"none"`. Two
-  chats with the same title shown in the same reused view hash the same:
-  accessibility shows nothing else that tells them apart. Needs the
-  accessibility service (`service_disabled` otherwise).
+  zero-width or direction marks, white space collapsed). A subtitle below
+  it ("online", "typing…") is not part of it. Texts known not to be a
+  title - a call bar ("tap to return to call"), a timer, a date chip, a
+  pinned message's label, an app's or a list's own header, in English and
+  German - are passed over; when one tops the band, the title found below
+  it is not trusted. Also the window's and the pane's titles, the view-id
+  path from the window's root to the field, and the window.
+  `conversation` says how strong that is: `"title"` (a title was found
+  and trusted), `"window"` (only the window's or a pane's title, or a
+  title under a known non-title), `"none"`. Limits: two chats with the
+  same title shown in the same reused view hash the same (accessibility
+  shows nothing else that tells them apart); a bar or header in another
+  language the list does not know may be taken for the title; a header
+  that merges title and subtitle on one line still changes with the
+  subtitle (the run then breaks, safely). Not verified on every app and
+  layout. Needs the accessibility service (`service_disabled` otherwise).
 - `input.text` takes `field` (the token) besides `text` and `mode`: unless
   the focused field is that same node, in the same app and conversation,
   nothing is typed and the answer is `focus_changed`. `input.enter`
@@ -1048,7 +1060,15 @@ a switch of its own, off until the phone's user turns it on in the app:
   `{field}` → `{}` (capability `input.check`) only makes the check:
   `focus_changed` when the field (or its chat) no longer has the focus - a
   client asks it right before an editing key (Backspace, an arrow) it
-  sends by ADB, which the companion cannot check itself. A client takes the
+  sends by ADB, which the companion cannot check itself. `input.key`
+  `{field, key: "backspace"|"delete"|"left"|"right"|"up"|"down"|"home"|"end",
+  count (1..64, default 1)}` → `{}` (capability `input.key`) makes the
+  edit itself, right after the same check, in one call: Backspace/Delete
+  take a character (or the selection) away by a set of the text, the
+  arrows move the cursor (up/down by a line), Home/End to the field's
+  start/end. Not in a password field (`bad_request`). `input.text`'s
+  `append` inserts at the cursor (over a selection) and leaves the cursor
+  after the text; with no cursor known, at the end. A client takes the
   token once, when typing starts, and sends every piece of that typing -
   and its Enter - with it: when the phone moves to another chat, another
   dialog or app, the companion refuses, and the client stops that typing.

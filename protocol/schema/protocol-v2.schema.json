@@ -377,6 +377,14 @@
    "result": {
     "$ref": "#/$defs/empty.result"
    }
+  },
+  "input.key": {
+   "params": {
+    "$ref": "#/$defs/input.key.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
   }
  },
  "x-events": {
@@ -3316,6 +3324,37 @@
    },
    "required": [
     "field"
+   ]
+  },
+  "input.key.params": {
+   "type": "object",
+   "properties": {
+    "field": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "key": {
+     "type": "string",
+     "enum": [
+      "backspace",
+      "delete",
+      "left",
+      "right",
+      "up",
+      "down",
+      "home",
+      "end"
+     ]
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 64
+    }
+   },
+   "required": [
+    "field",
+    "key"
    ]
   }
  }

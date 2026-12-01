@@ -88,9 +88,13 @@ each is enforced.
   are refused (`focus_changed`) unless the focused field is that same node
   in the same app and conversation - so text and Enter don't go into
   another field, dialog, app or (where the app shows its title) another
-  chat. **Limit:** two chats with the same title (two contacts named
-  "Mama") shown in the same reused view can't be told apart, nor chats in
-  an app that shows no title (`conversation` says "window" or "none").
+  chat. Editing keys are made by the companion itself after the same
+  check (`input.key`), in one call. **Limits:** two chats with the same
+  title (two contacts named "Mama") shown in the same reused view can't be
+  told apart, nor chats in an app that shows no title (`conversation`
+  says "window" or "none"); the title is found by its place, and a bar or
+  header the companion does not recognise as no title (another language,
+  an unusual layout) may be taken for it.
   The field's text is never sent; a password field is only ever set, never
   read.
 - **Seeing is not doing.** Opening or answering a mirrored notification
