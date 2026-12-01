@@ -24,6 +24,8 @@ final class OptIns {
     static final String SHARE = "share";
     /** Revision 4: messenger notifications are mirrored (the apps on the list only). */
     static final String NOTIFICATIONS = "notifications";
+    /** Review 4: the screen may be kept on while the computer controls it. */
+    static final String KEEP_AWAKE = "keep_awake";
     private static final String MIRRORED = "mirrored";
     private static final String PREFS = "optins";
 
@@ -60,8 +62,12 @@ final class OptIns {
             cs.timers().execute(cs::updateNotification);
             // every client is told at once: one that steers the phone by
             // other means (keys over adb) must stop (buddy review 3, N3-M1)
-            Map<String, Object> now = state(c);
-            cs.timers().execute(() -> cs.backend().toAll("optins.changed", now));
+            // (sent here, in the order the switches changed - never through a
+            // pool that could reorder two quick toggles: review 4, J4-6)
+            cs.backend().toAll("optins.changed", state(c));
+            if (KEEP_AWAKE.equals(name) && !on) {
+                cs.backend().releaseAwake();
+            }
         }
     }
 
@@ -78,6 +84,9 @@ final class OptIns {
             now.add(pkg);
         }
         prefs(c).edit().putString(MIRRORED, String.join(",", now)).apply();
+        if (!on) {
+            MessengerListener.forgetPackage(pkg);
+        }
     }
 
     /** hello's and status's "optins". */

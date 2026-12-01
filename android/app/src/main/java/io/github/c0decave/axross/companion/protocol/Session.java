@@ -243,7 +243,7 @@ public final class Session {
 
     /** {@code tokens}: the tokens the shell gave the service (hello looks the client's up). */
     /** The writer's clock (milliseconds); the tests set their own. */
-    static volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1_000_000L;
+    public static volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1_000_000L;
 
     public Session(Transport transport, int peerUid, Tokens tokens, Handler handler, Executor executor,
             ScheduledExecutorService timers, Log log) {

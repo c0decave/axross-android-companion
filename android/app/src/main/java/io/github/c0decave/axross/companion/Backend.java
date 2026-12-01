@@ -181,6 +181,7 @@ final class Backend implements Session.Handler {
     public void closed(Session session) {
         ScreenService.sessionClosed(session);
         inputLimits.remove(session.number);
+        keepAwake(session, false);
         clipboardLimits.remove(session.number);
         exporter.closed(session);
         service.sessionClosed(session);
@@ -295,7 +296,7 @@ final class Backend implements Session.Handler {
             default:
                 // revision 4 first (input.focus would be revision 3's input.*)
                 if (io.github.c0decave.axross.companion.protocol.Messenger.handles(call.method)) {
-                    messenger(call);
+                    messenger(session, call);
                     return;
                 }
                 if (Remote.handles(call.method)) {
@@ -315,13 +316,39 @@ final class Backend implements Session.Handler {
      * focused field, the app in front, reading the clipboard, the
      * notification mirror - each behind its switch on the phone.
      */
-    private void messenger(Session.Call call) throws Exception {
+    private void messenger(Session session, Session.Call call) throws Exception {
         String optin = io.github.c0decave.axross.companion.protocol.Messenger.optIn(call.method);
         if (!OptIns.on(service, optin)) {
             throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
                     Json.obj("optin", optin));
         }
+        // acting as the phone's user (a reply, opening a chat) needs remote
+        // control too: seeing notifications is not doing (review 4, N4-M2)
+        String also = io.github.c0decave.axross.companion.protocol.Messenger.alsoNeeds(call.method);
+        if (also != null && !OptIns.on(service, also)) {
+            throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "remote control is off on the phone",
+                    Json.obj("optin", also));
+        }
         switch (call.method) {
+            case "input.enter": {
+                ControlService control = ControlService.get();
+                if (control == null) {
+                    throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
+                            Json.obj("service", "accessibility"));
+                }
+                control.enter(((io.github.c0decave.axross.companion.protocol.Messenger.Enter) call.value).field);
+                call.ok(Json.obj());
+                return;
+            }
+            case "clipboard.clear":
+                clearClipboard();
+                call.ok(Json.obj());
+                return;
+            case "screen.keep_awake":
+                keepAwake(session,
+                        ((io.github.c0decave.axross.companion.protocol.Messenger.Awake) call.value).on);
+                call.ok(Json.obj());
+                return;
             case "input.focus":
             case "window.foreground": {
                 ControlService control = ControlService.get();
@@ -338,7 +365,12 @@ final class Backend implements Session.Handler {
             }
             case "clipboard.get": {
                 ClipboardRead.Clip c = ClipboardRead.await(5_000);
-                if (c == null || (c.text == null && c.image == null)) {
+                Notes.clipboardRead(service);
+                if (c != null && c.sensitive) {
+                    // (marked sensitive on the phone - a password manager's
+                    // copy: never sent - review 4, N4-L2)
+                    call.ok(Json.obj("kind", "sensitive"));
+                } else if (c == null || (c.text == null && c.image == null)) {
                     call.ok(Json.obj("kind", "none"));
                 } else if (c.image != null) {
                     call.okWithBlob(c.image, c.mime, "image", Json.obj("kind", "image"));
@@ -364,6 +396,64 @@ final class Backend implements Session.Handler {
             default:
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
         }
+    }
+
+    /** The sessions' screen wake locks (review 4: released with the session). */
+    private final ConcurrentHashMap<Long, android.os.PowerManager.WakeLock> awake = new ConcurrentHashMap<>();
+
+    /**
+     * screen.keep_awake: the screen stays on while this session lives and
+     * asks for it - released when it asks so, or when it ends (an unplug, a
+     * crash of the computer's program: the companion is the watchdog), at
+     * the latest after 10 minutes without a renewal.
+     */
+    @SuppressWarnings("deprecation")
+    private void keepAwake(Session session, boolean on) {
+        android.os.PowerManager.WakeLock old = awake.remove(session.number);
+        if (old != null && old.isHeld()) {
+            old.release();
+        }
+        if (!on) {
+            return;
+        }
+        android.os.PowerManager pm = service.getSystemService(android.os.PowerManager.class);
+        if (pm == null) {
+            return;
+        }
+        android.os.PowerManager.WakeLock w = pm.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "axross-companion:keep-awake");
+        w.setReferenceCounted(false);
+        w.acquire(10 * 60 * 1000L);
+        awake.put(session.number, w);
+    }
+
+    /** The keep-awake switch went off: every session's wake lock goes. */
+    void releaseAwake() {
+        for (android.os.PowerManager.WakeLock w : awake.values()) {
+            if (w.isHeld()) {
+                w.release();
+            }
+        }
+        awake.clear();
+    }
+
+    /** clipboard.clear: what was put there for a paste is gone again. */
+    private void clearClipboard() {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                android.content.ClipboardManager cm = service.getSystemService(android.content.ClipboardManager.class);
+                if (cm == null) {
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= 28) {
+                    cm.clearPrimaryClip();
+                } else {
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""));
+                }
+            } catch (RuntimeException e) {
+                L.w("the clipboard could not be cleared", e);
+            }
+        });
     }
 
     /**

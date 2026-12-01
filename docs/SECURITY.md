@@ -80,11 +80,24 @@ each is enforced.
   "notifications" (messenger notifications are mirrored). Like revision
   3's they are the phone user's consent, not a boundary against the ADB
   computer, and ignore taps through an overlay.
-- **Typing goes only where it was meant to.** `input.focus` names the
-  focused field by a hash (window, app, view id, class, input type) -
-  never its text, never a password field's; `input.text` with that name
-  is refused (`focus_changed`) when another field has the focus, so text
-  is never typed into another chat, dialog or app.
+- **Typing goes only where it began.** `input.focus` gives a random token
+  for the focused field; the companion keeps the field's node, app and a
+  hash of its conversation (window title, toolbar and heading texts).
+  `input.text` and `input.enter` with that token are refused
+  (`focus_changed`) unless the focused field is that same node in the same
+  app and conversation - so text and Enter don't go into another field,
+  dialog, app or (where the app shows its title) another chat. The field's
+  text is never sent; a password field is only ever set, never read.
+- **Seeing is not doing.** Opening or answering a mirrored notification
+  acts as the user: it needs the "control" switch too.
+- **Sensitive clips stay.** A clip marked sensitive (`EXTRA_IS_SENSITIVE`)
+  is answered `sensitive`, its content never sent; each read is said by a
+  notification; pictures only from apps' content providers, read on a
+  worker within 3 s.
+- **The screen kept on only on its switch** ("keep_awake", off by
+  default): a wake lock per computer session, gone with the session (an
+  unplug or a crash on the computer included) - no system setting is
+  changed. This is the only use of `WAKE_LOCK`.
 - **The clipboard is read only when asked, only in front.**
   `ClipboardReadActivity` (DUMP-guarded, translucent, no screen) reads it
   once, only while a `clipboard.get` waits and the switch is on, and
@@ -96,9 +109,12 @@ each is enforced.
   given by the user in Settings, the switch on, and only for the apps the
   user ticks in the app; only title and text as Android gives them to a
   listener, cut to 200/2000 characters; at most 200 held in memory, never
-  written, never logged, all forgotten when the switch goes off. Keys are
-  hashes (a notification's own key can carry a phone number). Open and
-  quick reply use the app's own PendingIntents.
+  written, never logged, kept only while a computer session listens,
+  forgotten per app when unticked and all when the switch goes off. Keys
+  are HMACs under a per-run random key (a notification's own key can carry
+  a phone number). Only title, text and the two actions are kept, never
+  the whole notification. Open and quick reply use the app's own
+  PendingIntents, and need "control" too.
 
 ## What is exported
 

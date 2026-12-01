@@ -37,6 +37,8 @@ PERMISSIONS = {
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     # revision 3: the screen stream's foreground service (after the user's consent)
     "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+    # review 4: the screen kept on for a computer session (its own switch)
+    "android.permission.WAKE_LOCK",
 }
 # component -> the permission a caller needs (None: anyone, on purpose)
 EXPORTED = {

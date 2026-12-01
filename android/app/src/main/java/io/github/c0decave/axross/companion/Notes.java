@@ -23,6 +23,8 @@ public final class Notes {
     /** Revision 3: screen sharing (ScreenService) and remote control (ControlService). */
     static final int ID_SCREEN = 4;
     static final int ID_CONTROL = 5;
+    /** Review 4: each read of the clipboard by the computer is said on the phone. */
+    static final int ID_CLIPBOARD_READ = 6;
 
     private Notes() {
     }
@@ -39,6 +41,28 @@ public final class Notes {
         NotificationChannel ask = new NotificationChannel(CHANNEL_ASK,
                 c.getString(R.string.channel_ask), NotificationManager.IMPORTANCE_HIGH);
         nm.createNotificationChannel(ask);
+    }
+
+    /** "The computer read the clipboard" (each read; with Turn off). */
+    static void clipboardRead(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) {
+            return;
+        }
+        PendingIntent off = PendingIntent.getBroadcast(c, 12, OptOutReceiver.intent(c, OptIns.CLIPBOARD_READ),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CHANNEL_CONNECTION)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(c.getString(R.string.note_clipboard_read))
+                .setContentIntent(openApp(c))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(new Notification.Action.Builder(null, c.getString(R.string.turn_off), off).build())
+                .build();
+        try {
+            nm.notify(ID_CLIPBOARD_READ, n);
+        } catch (SecurityException e) {
+            L.w("the clipboard notice could not be shown", e);
+        }
     }
 
     static PendingIntent openApp(Context c) {

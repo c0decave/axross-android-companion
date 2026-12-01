@@ -345,6 +345,30 @@
    "result": {
     "$ref": "#/$defs/empty.result"
    }
+  },
+  "input.enter": {
+   "params": {
+    "$ref": "#/$defs/input.enter.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
+  },
+  "screen.keep_awake": {
+   "params": {
+    "$ref": "#/$defs/screen.keep_awake.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
+  },
+  "clipboard.clear": {
+   "params": {
+    "$ref": "#/$defs/clipboard.clear.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
   }
  },
  "x-events": {
@@ -2761,6 +2785,10 @@
     "notifications": {
      "type": "boolean",
      "description": "revision 4"
+    },
+    "keep_awake": {
+     "type": "boolean",
+     "description": "review 4"
     }
    },
    "required": [
@@ -3139,6 +3167,7 @@
     "kind": {
      "enum": [
       "none",
+      "sensitive",
       "text",
       "image"
      ]
@@ -3236,6 +3265,29 @@
    ]
   },
   "empty.result": {
+   "type": "object"
+  },
+  "input.enter.params": {
+   "type": "object",
+   "properties": {
+    "field": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    }
+   },
+   "required": [
+    "field"
+   ]
+  },
+  "screen.keep_awake.params": {
+   "type": "object",
+   "properties": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  "clipboard.clear.params": {
    "type": "object"
   }
  }

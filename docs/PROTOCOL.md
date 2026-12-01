@@ -853,7 +853,10 @@ computer (section 12) - `input.focus` and `input.text`'s `field`,
 events `notification.posted` and `notification.removed`), the switches
 `clipboard_read`, `share` and `notifications` in `optins`, the error codes
 `focus_changed` and `unavailable`, and the capabilities `input.focus`,
-`clipboard.get`, `window.foreground`, `share` and `notifications`. A
+`clipboard.get`, `window.foreground`, `share` and `notifications` (and,
+from buddy review 4, `input.enter`, `clipboard.clear`, `keep_awake` with
+the methods `input.enter`, `clipboard.clear`, `screen.keep_awake` and the
+switch `keep_awake`). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
@@ -1021,19 +1024,28 @@ a switch of its own, off until the phone's user turns it on in the app:
 ### Typing into the focused field
 
 - `input.focus` `{}` → `{"field": "<32 hex>" | null, "package",
-  "password", "multiline"}`: the focused editable field, by a name (a hash
-  of its window, app, view id, class and input type) - never its text;
-  `"field": null` when no editable field has the focus. Needs the
-  accessibility service (`service_disabled` otherwise).
-- `input.text` takes `field` (32 hex) besides `text` and `mode`: when
-  another field has the focus by the time it is done, nothing is typed
-  and the answer is `focus_changed`. A client asks `input.focus` before a
-  batch of typing and sends every piece of it with that `field`: text
-  never lands in another field or app than the one it was typed for (a
-  chat switched meanwhile, a dialog that came up). With `not_after_ms`
-  (section 11) text is never typed late either. Text is set through
-  accessibility: no keyboard, no autocorrect, any Unicode (emoji, CJK,
-  right-to-left, line breaks in a multi-line field).
+  "password", "multiline"}`: the focused editable field, by a random token
+  - never its text; `"field": null` when no editable field has the focus.
+  The companion keeps, for the token, the field's node (its window and
+  source node), its app and a hash of the conversation around it (the
+  window's title, its toolbar and heading texts). Needs the accessibility
+  service (`service_disabled` otherwise).
+- `input.text` takes `field` (the token) besides `text` and `mode`: unless
+  the focused field is that same node, in the same app and conversation,
+  nothing is typed and the answer is `focus_changed`. `input.enter`
+  `{field}` → `{}` performs the field's IME action (Enter: send) under the
+  same check (Android 11+, `not_implemented` before). A client takes the
+  token once, when typing starts, and sends every piece of that typing -
+  and its Enter - with it: when the phone moves to another chat, another
+  dialog or app, the companion refuses, and the client stops that typing.
+  The check is as good as what accessibility tells apart: the same view
+  reused for another chat whose title the app does not expose cannot be
+  told apart. With `not_after_ms` (section 11) text is never typed late
+  either. Text is set through accessibility: no keyboard, no autocorrect,
+  any Unicode (emoji, CJK, right-to-left, line breaks in a multi-line
+  field). A password field takes `mode: "set"` only.
+- `clipboard.clear` `{}` → `{}` (the `clipboard` switch): empties the
+  clipboard, for a client that pasted through it.
 
 ### The app in front
 
@@ -1046,9 +1058,15 @@ not either.
 
 ### Reading the clipboard
 
-`clipboard.get` `{}` → `{"kind": "none"}`, `{"kind": "text", "text"}` or
-`{"kind": "image", "image": {"blob", "size", "mime"}}` with the picture as
-a blob (at most 8 MiB; larger ones are `none`). Android 10+ lets only the
+`clipboard.get` `{}` → `{"kind": "none"}`, `{"kind": "sensitive"}` (the
+clip is marked sensitive - `EXTRA_IS_SENSITIVE`, a password manager's
+copy: its content is never sent), `{"kind": "text", "text"}` (at most
+100000 UTF-16 units) or `{"kind": "image", "image": {"blob", "size",
+"mime"}}` with the picture as a blob. A picture is read only from an
+app's `content://` provider (never the companion's own, SMS, MMS,
+contacts or call log), within 3 s and at most 8 MiB; otherwise the answer
+is `none` (never the URI as text). Each read is said on the phone by a
+notification with Turn off. Android 10+ lets only the
 app in front read the clipboard: the call waits up to 5 s while the client
 starts `ClipboardReadActivity` from the shell (`am start -n
 <package>/io.github.c0decave.axross.companion.ClipboardReadActivity`;
@@ -1068,11 +1086,26 @@ refused): `unavailable`. One read at a time (`busy`).
   notification's own quick reply (RemoteInput), where the app offers one
   (`unavailable` otherwise).
 
+Opening and answering act as the phone's user: they need the `control`
+switch as well (`opt_in_required` with `"optin": "control"` otherwise).
+With control off the mirror only shows.
+
 A Notification is `{"key": "<32 hex>", "package", "title", "text",
 "when", "can_reply"}`: the title and text as Android gives them to a
 notification listener (cut to 200 and 2000 characters), nothing else. The
-key is a hash (the notification's own key can carry a phone number). The
-companion keeps at most 200 in memory, writes none, logs none, and
-forgets them all when the switch goes off. Without notification access:
+key is an HMAC under a key random per run of the companion (the
+notification's own key can carry a phone number). The companion keeps
+only these fields and the two actions, only while a session is subscribed
+to `notification.posted`, at most 200, in memory; writes none, logs none;
+forgets an app's when it is unticked and all when the switch goes off.
+
+### Keeping the screen on
+
+`screen.keep_awake` `{on: true|false}` → `{}` (the switch `keep_awake`,
+"Keep the screen on while the computer controls it", off by default):
+the screen stays on while the asking session lives - a wake lock released
+when it asks, when its session ends (an unplug, the computer's program
+gone) or after 10 minutes without a renewal, and at once when the switch
+goes off. No system setting is changed. Without notification access:
 `service_disabled` (`"service": "notifications"`); a key no longer kept:
 `not_found`.

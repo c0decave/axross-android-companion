@@ -56,6 +56,16 @@ user turns it on in the app; there is still no network permission.
   `notification.reply`, events `notification.posted` /
   `notification.removed`), in memory only. Error codes `focus_changed`,
   `unavailable`. No new permission.
+- From buddy review 4: input.focus gives a token bound to the field's
+  node, app and conversation (window title, toolbar and heading texts);
+  input.text and the new input.enter are refused unless it is the same;
+  notification.open/reply need "control" too; clipboard.get answers
+  `sensitive` for sensitive clips, reads pictures only from content
+  providers on a worker within 3 s, never sends a URI as text, and each
+  read shows a notification; clipboard.clear; screen.keep_awake behind a
+  new "keep_awake" switch (WAKE_LOCK, per session); the mirror keeps only
+  title, text and actions while a session listens, with HMAC keys;
+  optins.changed sent in order; input expiry on elapsedRealtime.
 
 ## 0.1.3 (2026-11-26)
 

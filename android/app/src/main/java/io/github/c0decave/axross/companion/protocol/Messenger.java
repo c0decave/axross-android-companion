@@ -38,6 +38,24 @@ public final class Messenger {
         }
     }
 
+    /** input.enter's field (the token input.focus gave). */
+    public static final class Enter {
+        public final String field;
+
+        Enter(String field) {
+            this.field = field;
+        }
+    }
+
+    /** screen.keep_awake's wish. */
+    public static final class Awake {
+        public final boolean on;
+
+        Awake(boolean on) {
+            this.on = on;
+        }
+    }
+
     /** notification.reply's parameters. */
     public static final class Reply {
         public final String key;
@@ -53,8 +71,11 @@ public final class Messenger {
     public static boolean handles(String method) {
         switch (method) {
             case "input.focus":
+            case "input.enter":
             case "window.foreground":
             case "clipboard.get":
+            case "clipboard.clear":
+            case "screen.keep_awake":
             case "notifications.list":
             case "notification.open":
             case "notification.reply":
@@ -68,13 +89,33 @@ public final class Messenger {
     public static String optIn(String method) {
         switch (method) {
             case "input.focus":
+            case "input.enter":
                 return "control";
             case "window.foreground":
                 return "screen";
             case "clipboard.get":
                 return "clipboard_read";
+            case "clipboard.clear":
+                return "clipboard";
+            case "screen.keep_awake":
+                return "keep_awake";
             default:
                 return "notifications";
+        }
+    }
+
+    /**
+     * A second switch a method needs: opening a notification or answering
+     * it acts as the phone's user - remote control, not just seeing
+     * (buddy review 4, N4-M2). Null: none.
+     */
+    public static String alsoNeeds(String method) {
+        switch (method) {
+            case "notification.open":
+            case "notification.reply":
+                return "control";
+            default:
+                return null;
         }
     }
 
@@ -83,8 +124,18 @@ public final class Messenger {
             case "input.focus":
             case "window.foreground":
             case "clipboard.get":
+            case "clipboard.clear":
             case "notifications.list":
                 return Requests.NONE;
+            case "input.enter": {
+                String f = p.reqString("field", 32, 32);
+                if (!hex(f)) {
+                    throw RequestException.bad("field", "field must be 32 hex digits");
+                }
+                return new Enter(f);
+            }
+            case "screen.keep_awake":
+                return new Awake(p.optBool("on", true));
             case "notification.open":
                 return new Key(key(p));
             case "notification.reply": {

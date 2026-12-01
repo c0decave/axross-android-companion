@@ -19,6 +19,9 @@
          MediaProjection consent, and only with the "screen" switch on). Still
          no network: frames leave the phone only through the ADB socket. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Review 4: the screen kept on while a computer session asks for it
+         (the "keep_awake" switch); released when the session ends. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- (installs on phones without telephony too; there it lists contacts
          and answers no_subscription to a send) -->

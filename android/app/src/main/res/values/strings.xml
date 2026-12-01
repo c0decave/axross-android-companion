@@ -68,7 +68,9 @@
     <string name="optin_clipboard_read">Let the computer read the clipboard</string>
     <string name="optin_share">Let the computer share files into apps</string>
     <string name="optin_notifications">Show these apps\' notifications on the computer</string>
-    <string name="mirror_note">Only the apps ticked here, only their title and text, held in memory while the computer is connected, stored nowhere. Also needs notification access for the companion in Settings.</string>
+    <string name="mirror_note">Only the apps ticked here, only their title and text, held in memory only while a computer shows them, stored nowhere. Answering or opening one from the computer also needs remote control on. Also needs notification access for the companion in Settings.</string>
+    <string name="note_clipboard_read">The computer read the clipboard</string>
+    <string name="optin_keep_awake">Keep the screen on while the computer controls it</string>
     <string name="open_notification_access">Open notification access settings</string>
     <string name="listener_label">axross companion: notification mirror</string>
     <string name="note_clipboard_on">the computer may set the clipboard</string>

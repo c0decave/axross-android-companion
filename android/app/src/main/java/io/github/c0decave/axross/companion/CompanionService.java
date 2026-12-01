@@ -88,6 +88,9 @@ public final class CompanionService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // input's expiry and the slow-reader limit count deep sleep too
+        // (an input sent before a suspend never passes: review 4, J4-7)
+        io.github.c0decave.axross.companion.protocol.Session.clock = android.os.SystemClock::elapsedRealtime;
         Notes.channels(this);
         workers = Executors.newCachedThreadPool(daemon("axross-companion-worker"));
         timers = Executors.newScheduledThreadPool(2, daemon("axross-companion-timer"));

@@ -30,7 +30,42 @@ import java.util.Map;
  */
 public final class MessengerListener extends NotificationListenerService {
     private static volatile MessengerListener instance;
-    private static final Map<String, StatusBarNotification> KEPT = new LinkedHashMap<>();
+
+    /**
+     * What is kept of a mirrored notification: its app, title and text (cut),
+     * when, and its own two actions - never the whole notification, its
+     * history, pictures or extras (review 4, J4-3).
+     */
+    private static final class Kept {
+        final String pkg;
+        final String title;
+        final String text;
+        final long when;
+        final PendingIntent open;
+        final Notification.Action reply;
+
+        Kept(String pkg, String title, String text, long when, PendingIntent open, Notification.Action reply) {
+            this.pkg = pkg;
+            this.title = title;
+            this.text = text;
+            this.when = when;
+            this.open = open;
+            this.reply = reply;
+        }
+    }
+
+    private static final Map<String, Kept> KEPT = new LinkedHashMap<>();
+
+    /**
+     * The key notifications are named by for the computer: random per run
+     * of the companion, so a name can't be traced back to a phone number by
+     * trying them all (an HMAC, not a plain hash: review 4, J4-4).
+     */
+    private static final byte[] NAME_KEY = new byte[32];
+
+    static {
+        new java.security.SecureRandom().nextBytes(NAME_KEY);
+    }
 
     @Override
     public void onListenerConnected() {
@@ -54,12 +89,30 @@ public final class MessengerListener extends NotificationListenerService {
         }
     }
 
+    /** An app was unticked: its notifications are forgotten at once (J4-2). */
+    static void forgetPackage(String pkg) {
+        synchronized (KEPT) {
+            KEPT.values().removeIf(k -> k.pkg.equals(pkg));
+        }
+    }
+
     private boolean on(String pkg) {
         return OptIns.on(this, OptIns.NOTIFICATIONS) && Messenger.mirrored(pkg, OptIns.mirrored(this));
     }
 
     private static String nameOf(StatusBarNotification sbn) {
-        return Messenger.name("notification", sbn.getKey());
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(NAME_KEY, "HmacSHA256"));
+            byte[] h = mac.doFinal(sbn.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(32);
+            for (int i = 0; i < 16; i++) {
+                sb.append(String.format("%02x", h[i] & 0xff));
+            }
+            return sb.toString();
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static RemoteInput replyInput(Notification.Action a) {
@@ -87,30 +140,43 @@ public final class MessengerListener extends NotificationListenerService {
         return null;
     }
 
-    private static Map<String, Object> entry(String key, StatusBarNotification sbn) {
-        Bundle x = sbn.getNotification().extras;
-        CharSequence title = x == null ? null : x.getCharSequence(Notification.EXTRA_TITLE);
-        CharSequence text = x == null ? null : x.getCharSequence(Notification.EXTRA_TEXT);
-        return Messenger.posted(key, sbn.getPackageName(), title, text, sbn.getPostTime(),
-                replyAction(sbn.getNotification()) != null);
+    private static Map<String, Object> entry(String key, Kept k) {
+        return Messenger.posted(key, k.pkg, k.title, k.text, k.when, k.reply != null);
+    }
+
+    /** Someone at the computer is listening (else nothing is kept: J4-2). */
+    private static boolean listened() {
+        CompanionService cs = CompanionService.get();
+        return cs != null && cs.backend().anySubscribed("notification.posted");
     }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn == null || !on(sbn.getPackageName())) {
+        if (sbn == null) {
             return;
         }
-        String key = nameOf(sbn);
+        // (the check, the keeping and the event under one lock with the
+        // switch's forgetAll: nothing is kept or sent once it is off - J4-5)
         synchronized (KEPT) {
+            if (!on(sbn.getPackageName()) || !listened()) {
+                return;
+            }
+            Notification n = sbn.getNotification();
+            Bundle x = n.extras;
+            CharSequence title = x == null ? null : x.getCharSequence(Notification.EXTRA_TITLE);
+            CharSequence text = x == null ? null : x.getCharSequence(Notification.EXTRA_TEXT);
+            Kept k = new Kept(sbn.getPackageName(), Messenger.cut(title, Messenger.MAX_TITLE),
+                    Messenger.cut(text, Messenger.MAX_TEXT), sbn.getPostTime(), n.contentIntent, replyAction(n));
+            String key = nameOf(sbn);
             KEPT.remove(key);
-            KEPT.put(key, sbn);
+            KEPT.put(key, k);
             while (KEPT.size() > Messenger.MAX_KEPT) {
                 KEPT.remove(KEPT.keySet().iterator().next());
             }
-        }
-        CompanionService cs = CompanionService.get();
-        if (cs != null) {
-            cs.backend().broadcast("notification.posted", entry(key, sbn));
+            CompanionService cs = CompanionService.get();
+            if (cs != null) {
+                cs.backend().broadcast("notification.posted", entry(key, k));
+            }
         }
     }
 
@@ -120,13 +186,12 @@ public final class MessengerListener extends NotificationListenerService {
             return;
         }
         String key = nameOf(sbn);
-        boolean had;
         synchronized (KEPT) {
-            had = KEPT.remove(key) != null;
-        }
-        CompanionService cs = CompanionService.get();
-        if (had && cs != null) {
-            cs.backend().broadcast("notification.removed", Json.obj("key", key));
+            boolean had = KEPT.remove(key) != null;
+            CompanionService cs = CompanionService.get();
+            if (had && cs != null) {
+                cs.backend().broadcast("notification.removed", Json.obj("key", key));
+            }
         }
     }
 
@@ -144,8 +209,8 @@ public final class MessengerListener extends NotificationListenerService {
         MessengerListener l = require();
         List<Object> out = new ArrayList<>();
         synchronized (KEPT) {
-            for (Map.Entry<String, StatusBarNotification> e : KEPT.entrySet()) {
-                if (l.on(e.getValue().getPackageName())) {
+            for (Map.Entry<String, Kept> e : KEPT.entrySet()) {
+                if (l.on(e.getValue().pkg)) {
                     out.add(entry(e.getKey(), e.getValue()));
                 }
             }
@@ -153,15 +218,15 @@ public final class MessengerListener extends NotificationListenerService {
         return Json.obj("notifications", out);
     }
 
-    private static StatusBarNotification kept(MessengerListener l, String key) throws RequestException {
-        StatusBarNotification sbn;
+    private static Kept kept(MessengerListener l, String key) throws RequestException {
+        Kept k;
         synchronized (KEPT) {
-            sbn = KEPT.get(key);
+            k = KEPT.get(key);
         }
-        if (sbn == null || !l.on(sbn.getPackageName())) {
+        if (k == null || !l.on(k.pkg)) {
             throw new RequestException(ErrorCode.NOT_FOUND, "no such notification (gone, or not mirrored)");
         }
-        return sbn;
+        return k;
     }
 
     private static Bundle allowStart() {
@@ -176,7 +241,7 @@ public final class MessengerListener extends NotificationListenerService {
     /** notification.open: the app's own action for the notification (its chat). */
     static void open(String key) throws RequestException {
         MessengerListener l = require();
-        PendingIntent pi = kept(l, key).getNotification().contentIntent;
+        PendingIntent pi = kept(l, key).open;
         if (pi == null) {
             throw new RequestException(ErrorCode.UNAVAILABLE, "the notification opens nothing");
         }
@@ -190,8 +255,7 @@ public final class MessengerListener extends NotificationListenerService {
     /** notification.reply: the text into the notification's own quick reply. */
     static void reply(String key, String text) throws RequestException {
         MessengerListener l = require();
-        Notification n = kept(l, key).getNotification();
-        Notification.Action a = replyAction(n);
+        Notification.Action a = kept(l, key).reply;
         if (a == null) {
             throw new RequestException(ErrorCode.UNAVAILABLE, "the app offers no quick reply here");
         }

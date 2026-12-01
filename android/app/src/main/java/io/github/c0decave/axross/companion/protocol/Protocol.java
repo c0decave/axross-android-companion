@@ -59,7 +59,10 @@ public final class Protocol {
             // input's "not_after_ms" is checked (buddy chaos BUG-15)
             "input.expiry",
             // revision 4: messenger apps, each behind its switch
-            "input.focus", "clipboard.get", "window.foreground", "share", "notifications"));
+            "input.focus", "clipboard.get", "window.foreground", "share", "notifications",
+            // (buddy review 4: Enter in the bound field, clearing the
+            // clipboard, keeping the screen on for a session)
+            "input.enter", "clipboard.clear", "keep_awake"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
@@ -69,7 +72,9 @@ public final class Protocol {
             "screen", "control", "clipboard",
             // revision 4: reading the clipboard, sharing files into apps,
             // mirroring messenger notifications
-            "clipboard_read", "share", "notifications"));
+            "clipboard_read", "share", "notifications",
+            // review 4: the screen kept on while the computer controls it
+            "keep_awake"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(

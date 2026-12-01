@@ -197,22 +197,73 @@ public final class ControlService extends AccessibilityService {
     }
 
     /**
-     * Revision 4: a field's name for the computer - its window, app, view
-     * id, class and input type, hashed; never its text.
+     * Revision 4: a field the computer types into, as input.focus found it -
+     * the node itself (its window and source node: AccessibilityNodeInfo's
+     * equals), its app, and the conversation around it (a hash of the
+     * window's title and its toolbar or heading texts: another chat in the
+     * same screen has another one even where the compose box is the same
+     * view). Kept here only; the computer gets a random token for it.
      */
-    static String fieldName(AccessibilityNodeInfo n) {
-        return io.github.c0decave.axross.companion.protocol.Messenger.name(
-                String.valueOf(n.getWindowId()),
-                n.getPackageName() == null ? "" : n.getPackageName().toString(),
-                n.getViewIdResourceName(),
-                n.getClassName() == null ? "" : n.getClassName().toString(),
-                String.valueOf(n.getInputType()));
+    private static final class Target {
+        final AccessibilityNodeInfo node;
+        final String pkg;
+        final String context;
+
+        Target(AccessibilityNodeInfo node, String pkg, String context) {
+            this.node = node;
+            this.pkg = pkg;
+            this.context = context;
+        }
+    }
+
+    private final java.util.LinkedHashMap<String, Target> targets = new java.util.LinkedHashMap<>();
+
+    private static String pkgOf(AccessibilityNodeInfo n) {
+        return n.getPackageName() == null ? "" : n.getPackageName().toString();
     }
 
     /**
-     * Revision 4 (input.focus): the focused input field - its name, app,
-     * whether it is a password or multi-line field - or "field": null.
-     * Never its text.
+     * The conversation a field is in, hashed (never sent, never kept as
+     * text): the window's title and the texts of its toolbars and headings
+     * (at most 400 nodes looked at).
+     */
+    static String context(AccessibilityNodeInfo field) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        android.view.accessibility.AccessibilityWindowInfo w = field.getWindow();
+        AccessibilityNodeInfo root = w == null ? null : w.getRoot();
+        if (w != null && w.getTitle() != null) {
+            parts.add(w.getTitle().toString());
+        }
+        if (root != null) {
+            java.util.ArrayDeque<AccessibilityNodeInfo[]> todo = new java.util.ArrayDeque<>();
+            todo.add(new AccessibilityNodeInfo[] {root, null});
+            int seen = 0;
+            while (!todo.isEmpty() && seen < 400 && parts.size() < 6) {
+                AccessibilityNodeInfo[] pair = todo.poll();
+                AccessibilityNodeInfo n = pair[0];
+                boolean inBar = pair[1] != null;
+                seen++;
+                CharSequence cls = n.getClassName();
+                boolean bar = inBar || (cls != null && cls.toString().endsWith("Toolbar"));
+                boolean heading = Build.VERSION.SDK_INT >= 28 && n.isHeading();
+                if ((bar || heading) && n.getText() != null && !n.isEditable() && !n.isPassword()) {
+                    parts.add(n.getText().toString());
+                }
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) {
+                        todo.add(new AccessibilityNodeInfo[] {c, bar ? c : null});
+                    }
+                }
+            }
+        }
+        return io.github.c0decave.axross.companion.protocol.Messenger.name(parts.toArray(new String[0]));
+    }
+
+    /**
+     * Revision 4 (input.focus): the focused input field - a token for it,
+     * its app, whether it is a password or multi-line field - or "field":
+     * null. Never its text.
      */
     java.util.Map<String, Object> focus() throws RequestException {
         checkAllowed();
@@ -220,11 +271,49 @@ public final class ControlService extends AccessibilityService {
         if (f == null || !f.isEditable()) {
             return io.github.c0decave.axross.companion.protocol.Json.obj("field", null);
         }
+        String token = io.github.c0decave.axross.companion.protocol.Tokens.nonce().substring(0, 32);
+        synchronized (targets) {
+            targets.put(token, new Target(f, pkgOf(f), context(f)));
+            while (targets.size() > 16) {
+                targets.remove(targets.keySet().iterator().next());
+            }
+        }
         return io.github.c0decave.axross.companion.protocol.Json.obj(
-                "field", fieldName(f),
-                "package", f.getPackageName() == null ? "" : f.getPackageName().toString(),
+                "field", token,
+                "package", pkgOf(f),
                 "password", f.isPassword(),
                 "multiline", f.isMultiLine());
+    }
+
+    /**
+     * The focused field, if it is still the one input.focus gave
+     * {@code token} for: the same node, app and conversation. Otherwise
+     * focus_changed - nothing is typed or sent into another field or chat.
+     */
+    private AccessibilityNodeInfo same(String token) throws RequestException {
+        Target t;
+        synchronized (targets) {
+            t = targets.get(token);
+        }
+        AccessibilityNodeInfo now = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (t == null || now == null || !now.isEditable() || !now.equals(t.node)
+                || !pkgOf(now).equals(t.pkg) || !context(now).equals(t.context)) {
+            throw new RequestException(ErrorCode.FOCUS_CHANGED,
+                    "this is not the field (or the chat) the typing began in: nothing was typed or sent");
+        }
+        return now;
+    }
+
+    /** Revision 4 (input.enter): the IME's action (send) in the bound field. */
+    void enter(String token) throws RequestException {
+        checkAllowed();
+        AccessibilityNodeInfo f = same(token);
+        if (Build.VERSION.SDK_INT < 30) {
+            throw new RequestException(ErrorCode.NOT_IMPLEMENTED, "Enter needs Android 11");
+        }
+        if (!f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) {
+            throw new RequestException(ErrorCode.GESTURE_FAILED, "the field did not take Enter");
+        }
     }
 
     /** Revision 4 (window.foreground): the app whose window is active, or "". */
@@ -239,14 +328,15 @@ public final class ControlService extends AccessibilityService {
     /** Text into the focused editable field: set, or appended. */
     void text(Remote.TextInput t) throws RequestException {
         checkAllowed();
-        AccessibilityNodeInfo focus = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (focus == null || !focus.isEditable()) {
-            throw new RequestException(ErrorCode.NO_FOCUS, "no editable field has the focus");
-        }
-        // revision 4: text meant for one field never lands in another
-        // (the user tapped elsewhere, a dialog came up meanwhile)
-        if (t.field != null && !t.field.equals(fieldName(focus))) {
-            throw new RequestException(ErrorCode.FOCUS_CHANGED, "another field has the focus now: nothing was typed");
+        AccessibilityNodeInfo focus;
+        if (t.field != null) {
+            // revision 4: only into the field (and chat) the typing began in
+            focus = same(t.field);
+        } else {
+            focus = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (focus == null || !focus.isEditable()) {
+                throw new RequestException(ErrorCode.NO_FOCUS, "no editable field has the focus");
+            }
         }
         CharSequence value = t.text;
         if (t.append) {
@@ -255,6 +345,14 @@ public final class ControlService extends AccessibilityService {
                 throw RequestException.bad("mode", "append is not possible in a password field");
             }
             CharSequence now = focus.isShowingHintText() ? null : focus.getText();
+            // (read again right before the set: what the phone's user typed
+            // meanwhile is kept, the window left is as short as it gets;
+            // accessibility has no insert - J4-8)
+            focus.refresh();
+            CharSequence again = focus.isShowingHintText() ? null : focus.getText();
+            if (again != null) {
+                now = again;
+            }
             value = (now == null ? "" : now.toString()) + t.text;
         }
         Bundle args = new Bundle();

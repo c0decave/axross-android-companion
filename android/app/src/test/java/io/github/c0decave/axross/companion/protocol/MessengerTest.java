@@ -110,4 +110,22 @@ public class MessengerTest {
         assertEquals(Boolean.TRUE, e.get("can_reply"));
         assertEquals(6, e.size());
     }
+
+    /** Review 4: Enter in the bound field; acting on a notification needs control too. */
+    @Test
+    public void reviewFourMethods() throws Exception {
+        assertEquals(KEY, ((Messenger.Enter) parse("input.enter", "field", KEY)).field);
+        refused("field", "input.enter", "field", "short");
+        assertEquals("control", Messenger.optIn("input.enter"));
+        assertSame(Requests.NONE, parse("clipboard.clear"));
+        assertEquals("clipboard", Messenger.optIn("clipboard.clear"));
+        assertTrue(((Messenger.Awake) parse("screen.keep_awake", "on", true)).on);
+        assertFalse(((Messenger.Awake) parse("screen.keep_awake", "on", false)).on);
+        assertEquals("keep_awake", Messenger.optIn("screen.keep_awake"));
+        assertEquals("control", Messenger.alsoNeeds("notification.reply"));
+        assertEquals("control", Messenger.alsoNeeds("notification.open"));
+        assertNull(Messenger.alsoNeeds("notifications.list"));
+        assertTrue(Protocol.OPTINS.contains("keep_awake"));
+        assertTrue(Protocol.CAPABILITIES.containsAll(Arrays.asList("input.enter", "clipboard.clear", "keep_awake")));
+    }
 }
