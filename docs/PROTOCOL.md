@@ -846,6 +846,17 @@ fields and a capability it ignores.
 A client of revision 2 sees only fields and capabilities it ignores and
 never gets a MEDIA frame (it never calls `screen.start`).
 
+**Revision 4 (companion 0.2.0)**, within version 2: messenger apps on the
+computer (section 12) - `input.focus` and `input.text`'s `field`,
+`window.foreground`, `clipboard.get`, the notification mirror
+(`notifications.list`, `notification.open`, `notification.reply`, the
+events `notification.posted` and `notification.removed`), the switches
+`clipboard_read`, `share` and `notifications` in `optins`, the error codes
+`focus_changed` and `unavailable`, and the capabilities `input.focus`,
+`clipboard.get`, `window.foreground`, `share` and `notifications`. A
+client checks the capability before it uses one: a companion of revision
+3 has none of them, and the client falls back (section 12).
+
 ## 11. Screen and input (revision 3)
 
 ### Opt-ins
@@ -985,8 +996,83 @@ in front read it.
 
 ### Not in revision 3 (planned)
 
-Reading the screen's UI tree (`ui.tree`, its own switch `read`), reading
-the clipboard (`clipboard.get`, the event `clipboard.changed`) and the CA
-certificate list (`certs.list`) are designed in axross-android-buddy's
-SPEC (section 5) and come in a later revision; their capabilities are not
-in `hello` until then.
+Reading the screen's UI tree (`ui.tree`, its own switch `read`), the
+event `clipboard.changed` and the CA certificate list (`certs.list`) are
+designed in axross-android-buddy's SPEC (section 5) and come in a later
+revision; their capabilities are not in `hello` until then. Reading the
+clipboard came in revision 4 (`clipboard.get`, section 12).
+
+## 12. Messenger apps (revision 4)
+
+What a computer needs to use messenger apps (WhatsApp, Signal, Telegram,
+Threema, Element, the SMS app) running on the phone. Each part is behind
+a switch of its own, off until the phone's user turns it on in the app:
+
+- `clipboard_read` - "Let the computer read the clipboard";
+- `share` - "Let the computer share files into apps" (the computer shares
+  through the shell: the switch is its consent, the computer checks it);
+- `notifications` - "Show these apps' notifications on the computer", only
+  for the apps the user ticks in the app, and only with notification
+  access given to the companion in Settings.
+
+`control` still gates input (`input.focus` too), `screen` the app in front
+(`window.foreground`).
+
+### Typing into the focused field
+
+- `input.focus` `{}` → `{"field": "<32 hex>" | null, "package",
+  "password", "multiline"}`: the focused editable field, by a name (a hash
+  of its window, app, view id, class and input type) - never its text;
+  `"field": null` when no editable field has the focus. Needs the
+  accessibility service (`service_disabled` otherwise).
+- `input.text` takes `field` (32 hex) besides `text` and `mode`: when
+  another field has the focus by the time it is done, nothing is typed
+  and the answer is `focus_changed`. A client asks `input.focus` before a
+  batch of typing and sends every piece of it with that `field`: text
+  never lands in another field or app than the one it was typed for (a
+  chat switched meanwhile, a dialog that came up). With `not_after_ms`
+  (section 11) text is never typed late either. Text is set through
+  accessibility: no keyboard, no autocorrect, any Unicode (emoji, CJK,
+  right-to-left, line breaks in a multi-line field).
+
+### The app in front
+
+`window.foreground` `{}` → `{"package"}`: the app whose window is active
+(`""` when not known). A client uses it to explain a black picture: an
+app that protects its windows (FLAG_SECURE - Signal's screen security,
+Telegram's secret chats, WhatsApp's view-once media) shows black to every
+screen capture. The companion never works around that, and a client must
+not either.
+
+### Reading the clipboard
+
+`clipboard.get` `{}` → `{"kind": "none"}`, `{"kind": "text", "text"}` or
+`{"kind": "image", "image": {"blob", "size", "mime"}}` with the picture as
+a blob (at most 8 MiB; larger ones are `none`). Android 10+ lets only the
+app in front read the clipboard: the call waits up to 5 s while the client
+starts `ClipboardReadActivity` from the shell (`am start -n
+<package>/io.github.c0decave.axross.companion.ClipboardReadActivity`;
+exported to DUMP only, as `ShellStartActivity`); it reads the clip once it
+has the focus and finishes. Not read in time (the phone locked, the start
+refused): `unavailable`. One read at a time (`busy`).
+
+### The notification mirror
+
+- `notifications.list` `{}` → `{"notifications": [Notification, ...]}`;
+- the events `notification.posted` (a Notification) and
+  `notification.removed` (`{"key"}`), for sessions that subscribed to
+  them;
+- `notification.open` `{key}` → `{}`: the app's own action for it (the
+  chat), as a tap on the notification;
+- `notification.reply` `{key, text (1..4000)}` → `{}`: the text into the
+  notification's own quick reply (RemoteInput), where the app offers one
+  (`unavailable` otherwise).
+
+A Notification is `{"key": "<32 hex>", "package", "title", "text",
+"when", "can_reply"}`: the title and text as Android gives them to a
+notification listener (cut to 200 and 2000 characters), nothing else. The
+key is a hash (the notification's own key can carry a phone number). The
+companion keeps at most 200 in memory, writes none, logs none, and
+forgets them all when the switch goes off. Without notification access:
+`service_disabled` (`"service": "notifications"`); a key no longer kept:
+`not_found`.

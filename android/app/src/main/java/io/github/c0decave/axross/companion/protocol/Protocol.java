@@ -17,9 +17,14 @@ public final class Protocol {
      * sms.dropped; 3 (companion 0.2.0) - the screen stream (MEDIA frames,
      * screen.*), input through the accessibility service (input.*), hello's
      * "optins", "accessibility" and "display", and the capabilities screen,
-     * screen.jpeg, screen.h264, input and clipboard.set.
+     * screen.jpeg, screen.h264, input and clipboard.set; 4 (companion
+     * 0.2.0) - for messenger apps: input.focus and input.text's "field",
+     * clipboard.get, window.foreground, the notification mirror
+     * (notifications.list, notification.open, notification.reply and the
+     * events notification.posted / notification.removed), the switches
+     * clipboard_read, share and notifications, and their capabilities.
      */
-    public static final int REVISION = 3;
+    public static final int REVISION = 4;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
 
     /** The abstract socket's name (localabstract:axross-companion). */
@@ -52,17 +57,25 @@ public final class Protocol {
             // revision 3: each needs its switch on the phone (hello's "optins")
             "screen", "screen.jpeg", "screen.h264", "input", "clipboard.set",
             // input's "not_after_ms" is checked (buddy chaos BUG-15)
-            "input.expiry"));
+            "input.expiry",
+            // revision 4: messenger apps, each behind its switch
+            "input.focus", "clipboard.get", "window.foreground", "share", "notifications"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
      * turns them on in the app (no request, intent or extra can).
      */
-    public static final List<String> OPTINS = Collections.unmodifiableList(Arrays.asList("screen", "control", "clipboard"));
+    public static final List<String> OPTINS = Collections.unmodifiableList(Arrays.asList(
+            "screen", "control", "clipboard",
+            // revision 4: reading the clipboard, sharing files into apps,
+            // mirroring messenger notifications
+            "clipboard_read", "share", "notifications"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(
-            "message.received", "messages.changed"));
+            "message.received", "messages.changed",
+            // revision 4: the notification mirror
+            "notification.posted", "notification.removed"));
 
     /** The permissions hello and status report, by their short names. */
     public static final List<String> PERMISSIONS = Collections.unmodifiableList(Arrays.asList(

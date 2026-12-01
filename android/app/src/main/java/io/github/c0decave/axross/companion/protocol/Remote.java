@@ -95,10 +95,21 @@ public final class Remote {
     public static final class TextInput {
         public final String text;
         public final boolean append;
+        /**
+         * Revision 4: the focused field's name (input.focus) the text is
+         * meant for; another field has the focus now: refused, focus_changed.
+         * Null: any.
+         */
+        public final String field;
 
         TextInput(String text, boolean append) {
+            this(text, append, null);
+        }
+
+        TextInput(String text, boolean append, String field) {
             this.text = text;
             this.append = append;
+            this.field = field;
         }
     }
 
@@ -168,7 +179,11 @@ public final class Remote {
                         throw RequestException.bad("text", "text contains an unpaired surrogate");
                     }
                 }
-                return new TextInput(text, "append".equals(p.optEnum("mode", "set", "set", "append")));
+                String field = p.optString("field", 32, 32);
+                if (field != null && !Messenger.hex(field)) {
+                    throw RequestException.bad("field", "field must be 32 hex digits");
+                }
+                return new TextInput(text, "append".equals(p.optEnum("mode", "set", "set", "append")), field);
             }
             default:
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");

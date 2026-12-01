@@ -45,6 +45,18 @@ user turns it on in the app; there is still no network permission.
     "could not be set" for a clip set later); the SMS rate limiter runs
     on the monotonic clock.
 
+- Revision 4, messenger apps (docs/PROTOCOL.md, section 12): three
+  more switches ("Let the computer read the clipboard", "... share files
+  into apps", "Show these apps' notifications on the computer" with a
+  per-app list); `input.focus` and `input.text`'s `field`
+  (`focus_changed`: text never lands in another field); `window.foreground`;
+  `clipboard.get` through the shell-started `ClipboardReadActivity`
+  (text, or an image as a blob); the notification mirror
+  (`MessengerListener`: `notifications.list`, `notification.open`,
+  `notification.reply`, events `notification.posted` /
+  `notification.removed`), in memory only. Error codes `focus_changed`,
+  `unavailable`. No new permission.
+
 ## 0.1.3 (2026-11-26)
 
 Protocol 2, revision 2: additions that a client of revision 1 (companion

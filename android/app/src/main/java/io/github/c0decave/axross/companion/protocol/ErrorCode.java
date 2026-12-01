@@ -28,6 +28,10 @@ public final class ErrorCode {
     public static final String GESTURE_FAILED = "gesture_failed";
     /** Input that came after its "not_after_ms": refused, not done. */
     public static final String EXPIRED = "expired";
+    /** Revision 4: input.text's field no longer has the focus: nothing typed. */
+    public static final String FOCUS_CHANGED = "focus_changed";
+    /** Revision 4: the phone could not do it now (the clipboard not readable, no such notification). */
+    public static final String UNAVAILABLE = "unavailable";
 
     private ErrorCode() {
     }

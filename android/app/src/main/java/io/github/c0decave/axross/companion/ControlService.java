@@ -196,12 +196,57 @@ public final class ControlService extends AccessibilityService {
         }
     }
 
+    /**
+     * Revision 4: a field's name for the computer - its window, app, view
+     * id, class and input type, hashed; never its text.
+     */
+    static String fieldName(AccessibilityNodeInfo n) {
+        return io.github.c0decave.axross.companion.protocol.Messenger.name(
+                String.valueOf(n.getWindowId()),
+                n.getPackageName() == null ? "" : n.getPackageName().toString(),
+                n.getViewIdResourceName(),
+                n.getClassName() == null ? "" : n.getClassName().toString(),
+                String.valueOf(n.getInputType()));
+    }
+
+    /**
+     * Revision 4 (input.focus): the focused input field - its name, app,
+     * whether it is a password or multi-line field - or "field": null.
+     * Never its text.
+     */
+    java.util.Map<String, Object> focus() throws RequestException {
+        checkAllowed();
+        AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (f == null || !f.isEditable()) {
+            return io.github.c0decave.axross.companion.protocol.Json.obj("field", null);
+        }
+        return io.github.c0decave.axross.companion.protocol.Json.obj(
+                "field", fieldName(f),
+                "package", f.getPackageName() == null ? "" : f.getPackageName().toString(),
+                "password", f.isPassword(),
+                "multiline", f.isMultiLine());
+    }
+
+    /** Revision 4 (window.foreground): the app whose window is active, or "". */
+    String foreground() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) {
+            return "";
+        }
+        return root.getPackageName().toString();
+    }
+
     /** Text into the focused editable field: set, or appended. */
     void text(Remote.TextInput t) throws RequestException {
         checkAllowed();
         AccessibilityNodeInfo focus = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (focus == null || !focus.isEditable()) {
             throw new RequestException(ErrorCode.NO_FOCUS, "no editable field has the focus");
+        }
+        // revision 4: text meant for one field never lands in another
+        // (the user tapped elsewhere, a dialog came up meanwhile)
+        if (t.field != null && !t.field.equals(fieldName(focus))) {
+            throw new RequestException(ErrorCode.FOCUS_CHANGED, "another field has the focus now: nothing was typed");
         }
         CharSequence value = t.text;
         if (t.append) {

@@ -73,6 +73,33 @@ each is enforced.
   most 10 s, 64 points, every point inside the display; `screen.stop` stops
   only the asking session's own stream.
 
+## Messenger apps (revision 4)
+
+- **Three more switches, off by default:** "clipboard_read" (the computer
+  may read the clipboard), "share" (it may share files into apps) and
+  "notifications" (messenger notifications are mirrored). Like revision
+  3's they are the phone user's consent, not a boundary against the ADB
+  computer, and ignore taps through an overlay.
+- **Typing goes only where it was meant to.** `input.focus` names the
+  focused field by a hash (window, app, view id, class, input type) -
+  never its text, never a password field's; `input.text` with that name
+  is refused (`focus_changed`) when another field has the focus, so text
+  is never typed into another chat, dialog or app.
+- **The clipboard is read only when asked, only in front.**
+  `ClipboardReadActivity` (DUMP-guarded, translucent, no screen) reads it
+  once, only while a `clipboard.get` waits and the switch is on, and
+  finishes; nothing of it is kept.
+- **Screen security is respected.** An app's FLAG_SECURE windows are black
+  to the capture; `window.foreground` only says which app is in front so
+  the computer can explain it. Nothing works around it.
+- **The notification mirror is narrow.** Only with notification access
+  given by the user in Settings, the switch on, and only for the apps the
+  user ticks in the app; only title and text as Android gives them to a
+  listener, cut to 200/2000 characters; at most 200 held in memory, never
+  written, never logged, all forgotten when the switch goes off. Keys are
+  hashes (a notification's own key can carry a phone number). Open and
+  quick reply use the app's own PendingIntents.
+
 ## What is exported
 
 | Component | Exported | Guarded by | Why |
@@ -86,6 +113,8 @@ each is enforced.
 | ComposeActivity | yes | - | required of a default SMS app (SENDTO); shows a text, reads nothing, sends nothing |
 | ScreenCaptureActivity | yes | `android.permission.DUMP` | revision 3: Android's screen-capture consent, started by the shell; takes nothing from its intent |
 | ControlService | yes | `android.permission.BIND_ACCESSIBILITY_SERVICE` | revision 3: the accessibility service; only the system binds it, once the user enabled it |
+| ClipboardReadActivity | yes | `android.permission.DUMP` | revision 4: reads the clipboard for a waiting `clipboard.get` (only the app in front may); started by the shell; takes nothing from its intent |
+| MessengerListener | yes | `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` | revision 4: the notification mirror; only the system binds it, once the user gave notification access |
 | ScreenService | no | | revision 3: the stream's foreground service (mediaProjection) |
 | OptOutReceiver | no | | revision 3: "Turn off" in the app's own notifications |
 | RestoreActivity | no | | opened from the app's own notification |

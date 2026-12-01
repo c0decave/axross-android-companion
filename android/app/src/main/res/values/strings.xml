@@ -64,6 +64,13 @@
     <string name="note_control_title">Remote control is on</string>
     <string name="note_control_text">The computer can tap, swipe and type on this phone.</string>
     <string name="optin_clipboard">Let the computer set the clipboard</string>
+    <string name="messenger_title">Messenger apps on the computer</string>
+    <string name="optin_clipboard_read">Let the computer read the clipboard</string>
+    <string name="optin_share">Let the computer share files into apps</string>
+    <string name="optin_notifications">Show these apps\' notifications on the computer</string>
+    <string name="mirror_note">Only the apps ticked here, only their title and text, held in memory while the computer is connected, stored nowhere. Also needs notification access for the companion in Settings.</string>
+    <string name="open_notification_access">Open notification access settings</string>
+    <string name="listener_label">axross companion: notification mirror</string>
     <string name="note_clipboard_on">the computer may set the clipboard</string>
     <string name="stop">Stop</string>
     <string name="turn_off">Turn off</string>

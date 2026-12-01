@@ -48,6 +48,10 @@ EXPORTED = {
     # accessibility service (bound by the system only)
     "ScreenCaptureActivity": "android.permission.DUMP",
     "ControlService": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+    # revision 4: the clipboard read (started by the shell) and the
+    # notification mirror (bound by the system only)
+    "ClipboardReadActivity": "android.permission.DUMP",
+    "MessengerListener": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
     "SmsDeliverReceiver": "android.permission.BROADCAST_SMS",
     "MmsDeliverReceiver": "android.permission.BROADCAST_WAP_PUSH",
     "RespondService": "android.permission.SEND_RESPOND_VIA_MESSAGE",
@@ -99,7 +103,7 @@ def check(path, problems, source):
                            for f in e.iter("intent-filter") for c in f.iter("category"))
             if launcher and name != "MainActivity":
                 problems.append(f"{where}: {name} is in the launcher")
-            if name in ("ShellStartActivity", "ScreenCaptureActivity") and e.find("intent-filter") is not None:
+            if name in ("ShellStartActivity", "ScreenCaptureActivity", "ClipboardReadActivity") and e.find("intent-filter") is not None:
                 problems.append(f"{where}: {name} has an intent filter")
     for name in sorted(set(EXPORTED) - seen):
         problems.append(f"{where}: {name} is missing")

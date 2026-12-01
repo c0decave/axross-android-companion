@@ -18,6 +18,13 @@ final class OptIns {
     static final String SCREEN = "screen";
     static final String CONTROL = "control";
     static final String CLIPBOARD = "clipboard";
+    /** Revision 4: the computer may read the clipboard (clipboard.get). */
+    static final String CLIPBOARD_READ = "clipboard_read";
+    /** Revision 4: the computer may share files into apps (checked by the computer: the shell does it). */
+    static final String SHARE = "share";
+    /** Revision 4: messenger notifications are mirrored (the apps on the list only). */
+    static final String NOTIFICATIONS = "notifications";
+    private static final String MIRRORED = "mirrored";
     private static final String PREFS = "optins";
 
     private OptIns() {
@@ -44,6 +51,9 @@ final class OptIns {
         if (CONTROL.equals(name)) {
             ControlService.optInChanged();
         }
+        if (NOTIFICATIONS.equals(name) && !on) {
+            MessengerListener.forgetAll();
+        }
         CompanionService cs = CompanionService.get();
         if (cs != null) {
             // (the service's notification says when the clipboard is on)
@@ -53,6 +63,21 @@ final class OptIns {
             Map<String, Object> now = state(c);
             cs.timers().execute(() -> cs.backend().toAll("optins.changed", now));
         }
+    }
+
+    /** The apps whose notifications are mirrored (the user ticks them in the app). */
+    static java.util.List<String> mirrored(Context c) {
+        return io.github.c0decave.axross.companion.protocol.Messenger.allowList(prefs(c).getString(MIRRORED, ""));
+    }
+
+    /** Only MainActivity's list calls this. */
+    static void setMirrored(Context c, String pkg, boolean on) {
+        java.util.List<String> now = mirrored(c);
+        now.remove(pkg);
+        if (on) {
+            now.add(pkg);
+        }
+        prefs(c).edit().putString(MIRRORED, String.join(",", now)).apply();
     }
 
     /** hello's and status's "optins". */

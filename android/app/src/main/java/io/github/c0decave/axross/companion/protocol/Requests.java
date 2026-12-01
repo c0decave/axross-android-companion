@@ -330,6 +330,10 @@ public final class Requests {
             case "backup.restore.end":
                 return p.reqId("restore_id");
             default:
+                // revision 4: messenger apps (before revision 3's input.*)
+                if (Messenger.handles(method)) {
+                    return Messenger.parse(method, p);
+                }
                 // revision 3: the screen stream and input (Remote)
                 if (Remote.handles(method)) {
                     return Remote.parse(method, p);

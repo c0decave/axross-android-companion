@@ -1,0 +1,200 @@
+package io.github.c0decave.axross.companion.protocol;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Revision 4 (docs/PROTOCOL.md, section 12): what the computer needs to use
+ * messenger apps on the phone - the focused field it types into (checked
+ * before every input), reading the clipboard, the app in front (to explain
+ * a black, protected picture), and the notification mirror. Plain Java like
+ * the rest of this package; each method behind a switch of its own.
+ */
+public final class Messenger {
+    private Messenger() {
+    }
+
+    /** The longest quick reply (UTF-16 units). */
+    public static final int MAX_REPLY = 4_000;
+    /** A mirrored notification's title and text are cut to these. */
+    public static final int MAX_TITLE = 200;
+    public static final int MAX_TEXT = 2_000;
+    /** At most this many notifications are kept (in memory only). */
+    public static final int MAX_KEPT = 200;
+    /** The most bytes of a clipboard image sent. */
+    public static final int MAX_CLIP_IMAGE = 8 * 1024 * 1024;
+
+    /** notification.open and notification.reply's key. */
+    public static final class Key {
+        public final String key;
+
+        Key(String key) {
+            this.key = key;
+        }
+    }
+
+    /** notification.reply's parameters. */
+    public static final class Reply {
+        public final String key;
+        public final String text;
+
+        Reply(String key, String text) {
+            this.key = key;
+            this.text = text;
+        }
+    }
+
+    /** Whether the method is one of revision 4's. */
+    public static boolean handles(String method) {
+        switch (method) {
+            case "input.focus":
+            case "window.foreground":
+            case "clipboard.get":
+            case "notifications.list":
+            case "notification.open":
+            case "notification.reply":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** The switch a method needs. */
+    public static String optIn(String method) {
+        switch (method) {
+            case "input.focus":
+                return "control";
+            case "window.foreground":
+                return "screen";
+            case "clipboard.get":
+                return "clipboard_read";
+            default:
+                return "notifications";
+        }
+    }
+
+    static Object parse(String method, Params p) throws RequestException {
+        switch (method) {
+            case "input.focus":
+            case "window.foreground":
+            case "clipboard.get":
+            case "notifications.list":
+                return Requests.NONE;
+            case "notification.open":
+                return new Key(key(p));
+            case "notification.reply": {
+                String key = key(p);
+                String text = p.reqString("text", 1, MAX_REPLY);
+                if (text.indexOf('\0') >= 0) {
+                    throw RequestException.bad("text", "text contains NUL");
+                }
+                return new Reply(key, text);
+            }
+            default:
+                throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
+        }
+    }
+
+    private static String key(Params p) throws RequestException {
+        String k = p.reqString("key", 32, 32);
+        if (!hex(k)) {
+            throw RequestException.bad("key", "key must be 32 hex digits");
+        }
+        return k;
+    }
+
+    static boolean hex(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                return false;
+            }
+        }
+        return !s.isEmpty();
+    }
+
+    /**
+     * 32 hex digits from SHA-256 of the parts: a field's or a
+     * notification's name for the computer, never what is in it (a
+     * notification's own key can carry a phone number).
+     */
+    public static String name(String... parts) {
+        try {
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            for (String s : parts) {
+                byte[] b = (s == null ? "" : s).getBytes(StandardCharsets.UTF_8);
+                d.update((byte) (b.length >>> 24));
+                d.update((byte) (b.length >>> 16));
+                d.update((byte) (b.length >>> 8));
+                d.update((byte) b.length);
+                d.update(b);
+            }
+            byte[] h = d.digest();
+            StringBuilder sb = new StringBuilder(32);
+            for (int i = 0; i < 16; i++) {
+                sb.append(String.format("%02x", h[i] & 0xff));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Text cut to {@code max} UTF-16 units, never in a surrogate pair. */
+    public static String cut(CharSequence s, int max) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.toString();
+        if (t.length() <= max) {
+            return t;
+        }
+        int end = max;
+        if (Character.isHighSurrogate(t.charAt(end - 1))) {
+            end--;
+        }
+        return t.substring(0, end);
+    }
+
+    /** Whether a notification of {@code pkg} is mirrored: on the user's list only. */
+    public static boolean mirrored(String pkg, Collection<String> allowed) {
+        return pkg != null && allowed != null && allowed.contains(pkg);
+    }
+
+    /**
+     * A mirrored notification as the event notification.posted carries it:
+     * the app, its title and text as Android gives them to a listener (cut),
+     * when, and whether a quick reply is offered. Nothing else of it.
+     */
+    public static Map<String, Object> posted(String key, String pkg, CharSequence title, CharSequence text,
+            long when, boolean canReply) {
+        return Json.obj("key", key, "package", pkg, "title", cut(title, MAX_TITLE), "text", cut(text, MAX_TEXT),
+                "when", when, "can_reply", canReply);
+    }
+
+    /** The packages of the messengers the app offers to mirror (the user ticks them). */
+    public static final List<String> KNOWN = java.util.Collections.unmodifiableList(java.util.Arrays.asList(
+            "com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms", "org.telegram.messenger",
+            "org.telegram.messenger.web", "ch.threema.app", "ch.threema.app.libre", "im.vector.app",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging"));
+
+    /** The allow list as stored (comma-separated), only known-shaped names. */
+    public static List<String> allowList(String stored) {
+        List<String> out = new ArrayList<>();
+        if (stored == null) {
+            return out;
+        }
+        for (String s : stored.split(",")) {
+            String t = s.trim();
+            if (!t.isEmpty() && t.length() <= 200 && t.matches("[A-Za-z0-9_.]+") && !out.contains(t)) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+}

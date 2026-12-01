@@ -297,6 +297,54 @@
    "result": {
     "$ref": "#/$defs/clipboard.set.result"
    }
+  },
+  "input.focus": {
+   "params": {
+    "$ref": "#/$defs/input.focus.params"
+   },
+   "result": {
+    "$ref": "#/$defs/input.focus.result"
+   }
+  },
+  "window.foreground": {
+   "params": {
+    "$ref": "#/$defs/window.foreground.params"
+   },
+   "result": {
+    "$ref": "#/$defs/window.foreground.result"
+   }
+  },
+  "clipboard.get": {
+   "params": {
+    "$ref": "#/$defs/clipboard.get.params"
+   },
+   "result": {
+    "$ref": "#/$defs/clipboard.get.result"
+   }
+  },
+  "notifications.list": {
+   "params": {
+    "$ref": "#/$defs/notifications.list.params"
+   },
+   "result": {
+    "$ref": "#/$defs/notifications.list.result"
+   }
+  },
+  "notification.open": {
+   "params": {
+    "$ref": "#/$defs/notification.open.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
+  },
+  "notification.reply": {
+   "params": {
+    "$ref": "#/$defs/notification.reply.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
   }
  },
  "x-events": {
@@ -341,6 +389,21 @@
   },
   "optins.changed": {
    "$ref": "#/$defs/OptIns"
+  },
+  "notification.posted": {
+   "$ref": "#/$defs/Notification"
+  },
+  "notification.removed": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    }
+   },
+   "required": [
+    "key"
+   ]
   }
  },
  "x-error-codes": [
@@ -367,7 +430,9 @@
   "consent_required",
   "no_focus",
   "gesture_failed",
-  "expired"
+  "expired",
+  "focus_changed",
+  "unavailable"
  ],
  "x-error-data": {
   "sms.status": {
@@ -2673,7 +2738,7 @@
    "maxItems": 2
   },
   "OptIns": {
-   "description": "The phone-side switches of revision 3 (section 11), as the phone's user set them in the app.",
+   "description": "The phone-side switches of revisions 3 and 4 (sections 11 and 12), as the phone's user set them in the app.",
    "type": "object",
    "properties": {
     "screen": {
@@ -2684,6 +2749,18 @@
     },
     "clipboard": {
      "type": "boolean"
+    },
+    "clipboard_read": {
+     "type": "boolean",
+     "description": "revision 4"
+    },
+    "share": {
+     "type": "boolean",
+     "description": "revision 4"
+    },
+    "notifications": {
+     "type": "boolean",
+     "description": "revision 4"
     }
    },
    "required": [
@@ -2894,6 +2971,10 @@
       "set",
       "append"
      ]
+    },
+    "field": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
     }
    },
    "required": [
@@ -3003,6 +3084,159 @@
   "clipboard.set.result": {
    "type": "object",
    "properties": {}
+  },
+  "input.focus.params": {
+   "type": "object"
+  },
+  "input.focus.result": {
+   "type": "object",
+   "properties": {
+    "field": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "package": {
+     "type": "string"
+    },
+    "password": {
+     "type": "boolean"
+    },
+    "multiline": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "field"
+   ]
+  },
+  "window.foreground.params": {
+   "type": "object"
+  },
+  "window.foreground.result": {
+   "type": "object",
+   "properties": {
+    "package": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "package"
+   ]
+  },
+  "clipboard.get.params": {
+   "type": "object"
+  },
+  "clipboard.get.result": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "none",
+      "text",
+      "image"
+     ]
+    },
+    "text": {
+     "type": "string"
+    },
+    "image": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "kind"
+   ]
+  },
+  "Notification": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "package": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "when": {
+     "type": "integer"
+    },
+    "can_reply": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "key",
+    "package",
+    "title",
+    "text",
+    "when",
+    "can_reply"
+   ]
+  },
+  "notifications.list.params": {
+   "type": "object"
+  },
+  "notifications.list.result": {
+   "type": "object",
+   "properties": {
+    "notifications": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Notification"
+     }
+    }
+   },
+   "required": [
+    "notifications"
+   ]
+  },
+  "notification.open.params": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    }
+   },
+   "required": [
+    "key"
+   ]
+  },
+  "notification.reply.params": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4000
+    }
+   },
+   "required": [
+    "key",
+    "text"
+   ]
+  },
+  "empty.result": {
+   "type": "object"
   }
  }
 }

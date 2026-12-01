@@ -293,6 +293,11 @@ final class Backend implements Session.Handler {
                 restore.end(call, (Long) v);
                 return;
             default:
+                // revision 4 first (input.focus would be revision 3's input.*)
+                if (io.github.c0decave.axross.companion.protocol.Messenger.handles(call.method)) {
+                    messenger(call);
+                    return;
+                }
                 if (Remote.handles(call.method)) {
                     remote(session, call);
                     return;
@@ -303,6 +308,62 @@ final class Backend implements Session.Handler {
 
     private static Map<String, Object> page(MessageOrder.Page p) {
         return Json.obj("messages", new ArrayList<Object>(p.messages), "next", p.next == null ? null : p.next.toJson());
+    }
+
+    /**
+     * Revision 4 (docs/PROTOCOL.md, section 12): messenger apps - the
+     * focused field, the app in front, reading the clipboard, the
+     * notification mirror - each behind its switch on the phone.
+     */
+    private void messenger(Session.Call call) throws Exception {
+        String optin = io.github.c0decave.axross.companion.protocol.Messenger.optIn(call.method);
+        if (!OptIns.on(service, optin)) {
+            throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
+                    Json.obj("optin", optin));
+        }
+        switch (call.method) {
+            case "input.focus":
+            case "window.foreground": {
+                ControlService control = ControlService.get();
+                if (control == null) {
+                    throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
+                            Json.obj("service", "accessibility"));
+                }
+                if ("input.focus".equals(call.method)) {
+                    call.ok(control.focus());
+                } else {
+                    call.ok(Json.obj("package", control.foreground()));
+                }
+                return;
+            }
+            case "clipboard.get": {
+                ClipboardRead.Clip c = ClipboardRead.await(5_000);
+                if (c == null || (c.text == null && c.image == null)) {
+                    call.ok(Json.obj("kind", "none"));
+                } else if (c.image != null) {
+                    call.okWithBlob(c.image, c.mime, "image", Json.obj("kind", "image"));
+                } else {
+                    call.ok(Json.obj("kind", "text", "text", c.text));
+                }
+                return;
+            }
+            case "notifications.list":
+                call.ok(MessengerListener.list());
+                return;
+            case "notification.open":
+                MessengerListener.open(((io.github.c0decave.axross.companion.protocol.Messenger.Key) call.value).key);
+                call.ok(Json.obj());
+                return;
+            case "notification.reply": {
+                io.github.c0decave.axross.companion.protocol.Messenger.Reply r =
+                        (io.github.c0decave.axross.companion.protocol.Messenger.Reply) call.value;
+                MessengerListener.reply(r.key, r.text);
+                call.ok(Json.obj());
+                return;
+            }
+            default:
+                throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
+        }
     }
 
     /**

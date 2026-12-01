@@ -29,6 +29,10 @@ public final class MainActivity extends Activity {
     private Switch screenSwitch;
     private Switch controlSwitch;
     private Switch clipboardSwitch;
+    private Switch clipboardReadSwitch;
+    private Switch shareSwitch;
+    private Switch notificationsSwitch;
+    private final java.util.Map<String, android.widget.CheckBox> mirrorBoxes = new java.util.LinkedHashMap<>();
     /** refresh() sets the switches: not a change by the user. */
     private boolean refreshing;
 
@@ -140,6 +144,53 @@ public final class MainActivity extends Activity {
         });
         box.addView(accessibility);
 
+        // revision 4: messenger apps - reading the clipboard, sharing files
+        // into apps, mirroring notifications (only the apps ticked below)
+        TextView messengerTitle = new TextView(this);
+        messengerTitle.setText(R.string.messenger_title);
+        messengerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        messengerTitle.setPadding(0, pad, 0, pad / 4);
+        box.addView(messengerTitle);
+        clipboardReadSwitch = optInSwitch(R.string.optin_clipboard_read, OptIns.CLIPBOARD_READ, pad);
+        box.addView(clipboardReadSwitch);
+        shareSwitch = optInSwitch(R.string.optin_share, OptIns.SHARE, pad);
+        box.addView(shareSwitch);
+        notificationsSwitch = optInSwitch(R.string.optin_notifications, OptIns.NOTIFICATIONS, pad);
+        box.addView(notificationsSwitch);
+        TextView mirrorNote = new TextView(this);
+        mirrorNote.setText(R.string.mirror_note);
+        mirrorNote.setPadding(0, pad / 4, 0, 0);
+        box.addView(mirrorNote);
+        for (String pkg : io.github.c0decave.axross.companion.protocol.Messenger.KNOWN) {
+            CharSequence label;
+            try {
+                label = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0));
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                // (not installed: not offered)
+                continue;
+            }
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setText(label);
+            cb.setFilterTouchesWhenObscured(true);
+            cb.setOnCheckedChangeListener((b, on) -> {
+                if (!refreshing) {
+                    OptIns.setMirrored(this, pkg, on);
+                }
+            });
+            mirrorBoxes.put(pkg, cb);
+            box.addView(cb);
+        }
+        Button access = new Button(this);
+        access.setText(R.string.open_notification_access);
+        access.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (RuntimeException e) {
+                L.w("the notification access settings could not be opened", e);
+            }
+        });
+        box.addView(access);
+
         TextView privacy = new TextView(this);
         privacy.setText(R.string.privacy);
         privacy.setPadding(0, pad, 0, 0);
@@ -149,6 +200,20 @@ public final class MainActivity extends Activity {
         scroll.setFitsSystemWindows(true);
         scroll.addView(box);
         setContentView(scroll);
+    }
+
+    /** A switch of revision 4 (taps through an overlay are ignored: tapjacking). */
+    private Switch optInSwitch(int text, String name, int pad) {
+        Switch s = new Switch(this);
+        s.setText(text);
+        s.setPadding(0, pad / 2, 0, 0);
+        s.setFilterTouchesWhenObscured(true);
+        s.setOnCheckedChangeListener((b, on) -> {
+            if (!refreshing) {
+                OptIns.set(this, name, on);
+            }
+        });
+        return s;
     }
 
     /** The button: the service listens (a client still needs a token from the shell). */
@@ -193,6 +258,13 @@ public final class MainActivity extends Activity {
         screenSwitch.setChecked(OptIns.on(this, OptIns.SCREEN));
         controlSwitch.setChecked(OptIns.on(this, OptIns.CONTROL));
         clipboardSwitch.setChecked(OptIns.on(this, OptIns.CLIPBOARD));
+        clipboardReadSwitch.setChecked(OptIns.on(this, OptIns.CLIPBOARD_READ));
+        shareSwitch.setChecked(OptIns.on(this, OptIns.SHARE));
+        notificationsSwitch.setChecked(OptIns.on(this, OptIns.NOTIFICATIONS));
+        java.util.List<String> mirrored = OptIns.mirrored(this);
+        for (java.util.Map.Entry<String, android.widget.CheckBox> e : mirrorBoxes.entrySet()) {
+            e.getValue().setChecked(mirrored.contains(e.getKey()));
+        }
         refreshing = false;
     }
 }
