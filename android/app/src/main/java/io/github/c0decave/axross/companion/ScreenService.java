@@ -34,6 +34,8 @@ public final class ScreenService extends Service {
     static final String ACTION_STOP = "io.github.c0decave.axross.companion.screen.STOP";
     private static final String EXTRA_RESULT = "result";
     private static final String EXTRA_DATA = "data";
+    /** A consent not used for a stream within this long is given back. */
+    static final long CONSENT_TTL_MS = 60_000;
 
     private static volatile ScreenService instance;
 
@@ -104,6 +106,32 @@ public final class ScreenService extends Service {
         }
     }
 
+    /**
+     * screen.stop from {@code session}: only its own stream (buddy review 1,
+     * L16: another session's stream is not its to stop). False when the
+     * stream running is another session's.
+     */
+    static boolean stopStreamOf(Session session, String reason) {
+        ScreenService s = instance;
+        ScreenStreamer st = s == null ? null : s.current();
+        if (st != null && st.session != session) {
+            return false;
+        }
+        if (s != null) {
+            s.main.post(() -> s.end(reason));
+        }
+        return true;
+    }
+
+    /** The streamer's own error: ends the stream only if it is still the one. */
+    private void streamerFailed(ScreenStreamer st) {
+        main.post(() -> {
+            if (current() == st) {
+                end("encoder");
+            }
+        });
+    }
+
     static void keyFrame() {
         ScreenService s = instance;
         ScreenStreamer st = s == null ? null : s.current();
@@ -140,7 +168,10 @@ public final class ScreenService extends Service {
             throw new RequestException(ErrorCode.CONSENT_REQUIRED, "a new stream needs the user's consent again");
         }
         long id = nextStream++;
-        ScreenStreamer st = new ScreenStreamer(this, projection, session, params, id, () -> stopStream("encoder"));
+        ScreenStreamer[] self = new ScreenStreamer[1];
+        ScreenStreamer st = new ScreenStreamer(this, projection, session, params, id,
+                () -> streamerFailed(self[0]));
+        self[0] = st;
         try {
             st.start();
         } catch (Exception e) {
@@ -192,21 +223,49 @@ public final class ScreenService extends Service {
             end(null);
             return START_NOT_STICKY;
         }
+        // A new consent while one is held (the buddy reconnected): the old
+        // stream and projection end first - its encoder, thread and reader
+        // stopped, never left behind (buddy review 1, M12).
+        ScreenStreamer oldStreamer;
+        MediaProjection oldProjection;
         synchronized (this) {
-            if (projection != null) {
-                projection.stop();
-            }
+            oldStreamer = streamer;
+            oldProjection = projection;
             projection = p;
             used = false;
             streamer = null;
         }
-        // (Android 14 wants the callback before a virtual display is made)
+        if (oldStreamer != null) {
+            oldStreamer.stop();
+            announce("stopped", "replaced");
+        }
+        if (oldProjection != null) {
+            try {
+                oldProjection.stop();
+            } catch (RuntimeException e) {
+                // (already stopped)
+            }
+        }
+        // (Android 14 wants the callback before a virtual display is made;
+        // each callback acts on its own projection only: the old one's
+        // onStop must not end the new one)
+        final MediaProjection mine = p;
         p.registerCallback(new MediaProjection.Callback() {
             @Override
             public void onStop() {
-                main.post(() -> end("system"));
+                main.post(() -> endIf(mine, "system"));
             }
         }, main);
+        // a consent nobody uses is given back after a minute
+        main.postDelayed(() -> {
+            boolean unused;
+            synchronized (ScreenService.this) {
+                unused = projection == mine && !used;
+            }
+            if (unused) {
+                end("consent_expired");
+            }
+        }, CONSENT_TTL_MS);
         instance = this;
         L.i("screen capture allowed");
         announce("ready", null);
@@ -241,6 +300,16 @@ public final class ScreenService extends Service {
             L.w("startForeground (mediaProjection) failed", e);
             return false;
         }
+    }
+
+    /** Ends everything if {@code p} is still the projection held. */
+    private void endIf(MediaProjection p, String reason) {
+        synchronized (this) {
+            if (projection != p) {
+                return;
+            }
+        }
+        end(reason);
     }
 
     /** Everything stops: the stream, the projection, the service. */

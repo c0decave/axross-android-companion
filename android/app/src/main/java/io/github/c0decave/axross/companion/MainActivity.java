@@ -95,6 +95,8 @@ public final class MainActivity extends Activity {
         screenSwitch = new Switch(this);
         screenSwitch.setText(R.string.optin_screen);
         screenSwitch.setPadding(0, pad / 2, 0, 0);
+        // (taps through an overlay are ignored: tapjacking)
+        screenSwitch.setFilterTouchesWhenObscured(true);
         screenSwitch.setOnCheckedChangeListener((b, on) -> {
             if (!refreshing) {
                 OptIns.set(this, OptIns.SCREEN, on);
@@ -104,6 +106,8 @@ public final class MainActivity extends Activity {
         controlSwitch = new Switch(this);
         controlSwitch.setText(R.string.optin_control);
         controlSwitch.setPadding(0, pad / 2, 0, 0);
+        // (taps through an overlay are ignored: tapjacking)
+        controlSwitch.setFilterTouchesWhenObscured(true);
         controlSwitch.setOnCheckedChangeListener((b, on) -> {
             if (!refreshing) {
                 OptIns.set(this, OptIns.CONTROL, on);
@@ -113,6 +117,8 @@ public final class MainActivity extends Activity {
         clipboardSwitch = new Switch(this);
         clipboardSwitch.setText(R.string.optin_clipboard);
         clipboardSwitch.setPadding(0, pad / 2, 0, 0);
+        // (taps through an overlay are ignored: tapjacking)
+        clipboardSwitch.setFilterTouchesWhenObscured(true);
         clipboardSwitch.setOnCheckedChangeListener((b, on) -> {
             if (!refreshing) {
                 OptIns.set(this, OptIns.CLIPBOARD, on);

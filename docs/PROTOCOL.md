@@ -883,10 +883,14 @@ notification says so.
    seconds `screen.stats` `{"stream", "sent", "dropped", "kbps"}`.
 4. `screen.keyframe` `{}` asks the encoder for a sync frame; `screen.stop`
    `{}` ends the stream **and** the projection (the next stream asks the
-   user again). The stream also ends when its session closes, when the
-   user taps Stop or turns the switch off, and when Android ends the
-   projection - each time with `screen.state` `{"state": "stopped",
-   "reason": "client"|"session_closed"|"user"|"opt_out"|"system"|"encoder"|"service_stopped"}`.
+   user again) - only the asking session's own stream: with another
+   session's stream running the answer is `busy`. The stream also ends
+   when its session closes, when the user taps Stop or turns the switch
+   off, when Android ends the projection, and when a new consent replaces
+   the old one - each time with `screen.state` `{"state": "stopped",
+   "reason": "client"|"session_closed"|"user"|"opt_out"|"system"|"encoder"|"service_stopped"|"replaced"}`.
+   A consent not used for a stream within 60 s is given back
+   (`"reason": "consent_expired"`).
 
 MEDIA frames:
 
@@ -919,7 +923,9 @@ Needs `control` and the accessibility service (`service_disabled`
 otherwise). At most 50 input requests a second per session
 (`rate_limited`, `retry_after_ms`). Coordinates are display pixels of the
 current rotation (`display` in `hello`/`status`, or the stream's
-`screen.format` scaled back); each 0..100000.
+`screen.format` scaled back); each 0..100000, and every point inside the
+display as it is when the request comes (`bad_request`, field `point` or
+`points`, otherwise).
 
 - `input.tap` `{point: [x, y]}` → `{}` once Android has played it;
 - `input.long_press` `{point: [x, y], [duration_ms: 400..10000 = 600]}`;
@@ -939,7 +945,8 @@ them with `adb shell input keyevent`.
 ### Clipboard
 
 `clipboard.set` `{text (1..100000 UTF-16 units, no NUL, no unpaired
-surrogate)}` → `{}` once the phone's clipboard holds it (marked sensitive on
+surrogate)}` → `{}` once the phone's clipboard holds it (at most 2 a second
+per session: `rate_limited`, `retry_after_ms`) (marked sensitive on
 Android 13+, so the system's preview hides it). A client pastes it with
 `adb shell input keyevent 279` (KEYCODE_PASTE) or lets the user paste.
 Reading the clipboard is not in revision 3: Android 10+ lets only the app

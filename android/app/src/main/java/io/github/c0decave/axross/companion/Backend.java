@@ -36,6 +36,7 @@ final class Backend implements Session.Handler {
     private final Restore restore;
     /** Revision 3: each session's input rate limit. */
     private final ConcurrentHashMap<Long, Remote.InputLimiter> inputLimits = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Remote.InputLimiter> clipboardLimits = new ConcurrentHashMap<>();
 
     Backend(CompanionService service) {
         this.service = service;
@@ -121,6 +122,18 @@ final class Backend implements Session.Handler {
     }
 
     /** The default display's size (in its current rotation), density, rotation. */
+    /** The default display's size now (its rotation); {0, 0} when unknown. */
+    private int[] displaySize() {
+        DisplayManager dm = service.getSystemService(DisplayManager.class);
+        Display d = dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
+        if (d == null) {
+            return new int[] {0, 0};
+        }
+        Point size = new Point();
+        d.getRealSize(size);
+        return new int[] {size.x, size.y};
+    }
+
     private Map<String, Object> display() {
         DisplayManager dm = service.getSystemService(DisplayManager.class);
         Display d = dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
@@ -153,6 +166,7 @@ final class Backend implements Session.Handler {
     public void closed(Session session) {
         ScreenService.sessionClosed(session);
         inputLimits.remove(session.number);
+        clipboardLimits.remove(session.number);
         exporter.closed(session);
         service.sessionClosed(session);
     }
@@ -295,7 +309,9 @@ final class Backend implements Session.Handler {
                 call.ok(Json.obj("stream", ScreenService.start(service, session, (Remote.ScreenStart) call.value)));
                 return;
             case "screen.stop":
-                ScreenService.stopStream("client");
+                if (!ScreenService.stopStreamOf(session, "client")) {
+                    throw new RequestException(ErrorCode.BUSY, "the stream running is another session's");
+                }
                 call.ok(Json.obj());
                 return;
             case "screen.keyframe":
@@ -306,6 +322,14 @@ final class Backend implements Session.Handler {
                 break;
         }
         if ("clipboard.set".equals(method)) {
+            // (rate-limited as input, on a budget of its own)
+            long wait = clipboardLimits.computeIfAbsent(session.number,
+                    n -> new Remote.InputLimiter(System::currentTimeMillis, Remote.CLIPBOARD_PER_SECOND))
+                    .tryAcquire();
+            if (wait > 0) {
+                throw new RequestException(ErrorCode.RATE_LIMITED, "too many clipboard requests",
+                        Json.obj("retry_after_ms", wait));
+            }
             setClipboard(((Remote.TextInput) call.value).text);
             call.ok(Json.obj());
             return;
@@ -324,9 +348,14 @@ final class Backend implements Session.Handler {
         switch (method) {
             case "input.tap":
             case "input.long_press":
-            case "input.swipe":
-                control.gesture((Remote.Gesture) call.value);
+            case "input.swipe": {
+                // points inside the display as it is now (its rotation)
+                Remote.Gesture g = (Remote.Gesture) call.value;
+                int[] wh = displaySize();
+                Remote.checkInside(g, wh[0], wh[1]);
+                control.gesture(g);
                 break;
+            }
             case "input.global":
                 control.global(((Remote.Global) call.value).action);
                 break;
@@ -364,7 +393,7 @@ final class Backend implements Session.Handler {
                 done.countDown();
             }
         });
-        if (!done.await(5, java.util.concurrent.TimeUnit.SECONDS) || !ok.get()) {
+        if (!done.await(2, java.util.concurrent.TimeUnit.SECONDS) || !ok.get()) {
             throw new RequestException(ErrorCode.INTERNAL, "the clipboard could not be set");
         }
     }

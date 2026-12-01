@@ -200,6 +200,9 @@ public final class Session {
     private ScheduledFuture<?> handshakeTimer;
 
     /** {@code tokens}: the tokens the shell gave the service (hello looks the client's up). */
+    /** The writer's clock (milliseconds); the tests set their own. */
+    static volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
+
     public Session(Transport transport, int peerUid, Tokens tokens, Handler handler, Executor executor,
             ScheduledExecutorService timers, Log log) {
         this.transport = transport;
@@ -609,7 +612,7 @@ public final class Session {
         private final ArrayDeque<List<byte[]>> queue = new ArrayDeque<>();
         private long queued;
         private boolean finished;
-        private long lastProgress = System.currentTimeMillis();
+        private long lastProgress = clock.getAsLong();
 
         private int mediaQueued;
         private long mediaBytes;
@@ -620,13 +623,18 @@ public final class Session {
                 if (finished) {
                     return false;
                 }
-                if (queued > 0 && System.currentTimeMillis() - lastProgress > Protocol.SLOW_READER_MS) {
+                if (queued > 0 && clock.getAsLong() - lastProgress > Protocol.SLOW_READER_MS) {
                     slow = true;
                 } else if (mediaQueued >= Remote.MAX_QUEUED_MEDIA
                         || mediaBytes + frame.length > Remote.MAX_QUEUED_MEDIA_BYTES
                         || queued + frame.length > HARD_LIMIT) {
                     return false;
                 } else {
+                    if (queued == 0) {
+                        // (the clock runs from the first frame waiting,
+                        // not from when the writer fell idle)
+                        lastProgress = clock.getAsLong();
+                    }
                     queue.addLast(new MediaGroup(frame));
                     queued += frame.length;
                     mediaQueued++;
@@ -670,10 +678,13 @@ public final class Session {
                         return false;
                     }
                 } else if (queued + size > HARD_LIMIT
-                        || (queued > 0 && System.currentTimeMillis() - lastProgress > Protocol.SLOW_READER_MS)) {
+                        || (queued > 0 && clock.getAsLong() - lastProgress > Protocol.SLOW_READER_MS)) {
                     slow = true;
                 }
                 if (!slow) {
+                    if (queued == 0) {
+                        lastProgress = clock.getAsLong();
+                    }
                     queue.addLast(group);
                     queued += size;
                     notifyAll();
@@ -703,7 +714,7 @@ public final class Session {
                     List<byte[]> group;
                     synchronized (this) {
                         while (queue.isEmpty() && !finished) {
-                            lastProgress = System.currentTimeMillis();
+                            lastProgress = clock.getAsLong();
                             wait();
                         }
                         if (queue.isEmpty()) {
@@ -724,7 +735,7 @@ public final class Session {
                             mediaQueued--;
                             mediaBytes -= size;
                         }
-                        lastProgress = System.currentTimeMillis();
+                        lastProgress = clock.getAsLong();
                         notifyAll();
                     }
                 }

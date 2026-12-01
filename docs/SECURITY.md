@@ -36,14 +36,29 @@ each is enforced.
 
 ## The screen and input (revision 3)
 
-- **Off by default, switched on the phone only.** Two switches in the
-  app (`OptIns`): "screen" and "control". They live in the app's private
-  preferences; no protocol method, intent or extra changes them, and the
-  shell cannot write them. Off stops the stream / refuses input at once.
+- **Off by default, switched on the phone.** Three switches in the app
+  (`OptIns`): "screen", "control" and "clipboard". They live in the app's
+  private preferences; no protocol method, intent or extra changes them.
+  Off stops the stream / refuses input at once.
+- **What the switches are, and what they are not.** They are the phone
+  user's consent, shown on the phone - not a boundary against the computer
+  the phone is connected to over ADB. Whoever holds that ADB connection can
+  open the app (`am start`) and tap the switches with `input tap`, tap
+  "Start now" in Android's capture dialog the same way, and, once
+  "control" is on, flip the other switches through the accessibility
+  service. ADB itself is the boundary: only a computer the user allowed
+  (Android's "Allow USB debugging?" with its key) gets this far, and such
+  a computer can do all of this without the companion too (`screencap`,
+  `input`). axross-android-buddy never taps a switch or a consent itself
+  and never writes `enabled_accessibility_services`. The switches ignore
+  taps while another window covers them (`setFilterTouchesWhenObscured`),
+  so an app on the phone can't trick the user into one (tapjacking).
 - **Android's consents on top.** The screen needs Android's capture dialog
   before every stream (one consent, one stream; `ScreenCaptureActivity` is
   guarded by DUMP like `ShellStartActivity` and takes nothing from its
-  intent). Input needs the accessibility service, which only the user can
+  intent). A consent not used for a stream within a minute is given back;
+  a new consent ends the old stream and projection first, and each
+  projection's end acts on that projection only. Input needs the accessibility service, which only the user can
   enable in Settings; axross-android-buddy never writes that setting.
 - **Visible while on.** The stream's foreground service shows a
   notification with Stop; while "control" is on and the service enabled, a
@@ -54,7 +69,9 @@ each is enforced.
   listens to no events and reads no screen content; it looks only at the
   focused input field to write into it, and never reads a password field.
 - **Bounded.** At most 6 pictures (8 MiB) queued per session, then dropped;
-  50 input requests a second per session; gestures at most 10 s, 64 points.
+  50 input requests a second per session, 2 `clipboard.set`; gestures at
+  most 10 s, 64 points, every point inside the display; `screen.stop` stops
+  only the asking session's own stream.
 
 ## What is exported
 

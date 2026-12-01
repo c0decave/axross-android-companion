@@ -31,6 +31,8 @@ public final class Remote {
 
     /** Input requests per second and session. */
     public static final int INPUTS_PER_SECOND = 50;
+    /** clipboard.set requests per second and session. */
+    public static final int CLIPBOARD_PER_SECOND = 2;
     public static final int MAX_POINTS = 64;
     public static final int MAX_COORD = 100_000;
     public static final int MAX_INPUT_TEXT = 10_000;
@@ -193,6 +195,20 @@ public final class Remote {
         return text;
     }
 
+    /**
+     * Every point inside a display of {@code width} x {@code height} pixels
+     * (0 <= x < width, 0 <= y < height); a display of unknown size (0)
+     * refuses all (buddy review 1, L16).
+     */
+    public static void checkInside(Gesture g, int width, int height) throws RequestException {
+        for (Point p : g.points) {
+            if (p.x >= width || p.y >= height) {
+                throw RequestException.bad(g.points.size() == 1 ? "point" : "points",
+                        "outside the display (" + width + "x" + height + ")");
+            }
+        }
+    }
+
     /** [x, y]: integers 0..100000 (the companion checks them against the display). */
     private static Point point(List<?> xy, String field) throws RequestException {
         if (xy.size() != 2 || !(xy.get(0) instanceof Long) || !(xy.get(1) instanceof Long)) {
@@ -212,10 +228,16 @@ public final class Remote {
      */
     public static final class InputLimiter {
         private final RateLimiter.Clock clock;
+        private final int perSecond;
         private final ArrayDeque<Long> times = new ArrayDeque<>();
 
         public InputLimiter(RateLimiter.Clock clock) {
+            this(clock, INPUTS_PER_SECOND);
+        }
+
+        public InputLimiter(RateLimiter.Clock clock, int perSecond) {
             this.clock = clock;
+            this.perSecond = perSecond;
         }
 
         /** @return 0 when taken, else the milliseconds to wait */
@@ -224,7 +246,7 @@ public final class Remote {
             while (!times.isEmpty() && now - times.peekFirst() >= 1000) {
                 times.pollFirst();
             }
-            if (times.size() >= INPUTS_PER_SECOND) {
+            if (times.size() >= perSecond) {
                 return Math.max(1, 1000 - (now - times.peekFirst()));
             }
             times.addLast(now);
