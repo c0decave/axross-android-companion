@@ -199,10 +199,10 @@ public final class ControlService extends AccessibilityService {
     /**
      * Revision 4: a field the computer types into, as input.focus found it -
      * the node itself (its window and source node: AccessibilityNodeInfo's
-     * equals), its app, and the conversation around it (a hash of the
-     * window's title and its toolbar or heading texts: another chat in the
-     * same screen has another one even where the compose box is the same
-     * view). Kept here only; the computer gets a random token for it.
+     * equals), its app, and the conversation around it ({@link
+     * #conversation}: another chat in the same screen has another one even
+     * where the compose box is the same view - unless both chats have the
+     * same title). Kept here only; the computer gets a random token for it.
      */
     private static final class Target {
         final AccessibilityNodeInfo node;
@@ -223,41 +223,90 @@ public final class ControlService extends AccessibilityService {
     }
 
     /**
-     * The conversation a field is in, hashed (never sent, never kept as
-     * text): the window's title and the texts of its toolbars and headings
-     * (at most 400 nodes looked at).
+     * What a field's conversation is told apart by (buddy review 5, N5-L4):
+     * {@code hash} (never sent, never kept as text) and how strong it is -
+     * "title" (a chat title was found above the field), "window" (only the
+     * window's or a pane's title) or "none".
      */
-    static String context(AccessibilityNodeInfo field) {
-        java.util.List<String> parts = new java.util.ArrayList<>();
+    static final class Conversation {
+        final String hash;
+        final String kind;
+
+        Conversation(String hash, String kind) {
+            this.hash = hash;
+            this.kind = kind;
+        }
+    }
+
+    /**
+     * The conversation a field is in (buddy review 5, N5-L4): the chat's
+     * title - the topmost text of the window's top fifth above the field,
+     * as a toolbar shows it (found by place, not by a class name, which
+     * androidx and Compose toolbars do not report; a subtitle such as
+     * "online" or "typing…" lies below it and is left out, so it changing
+     * never breaks a typing run) - the window's and pane's titles, the
+     * view-id path from the window's root to the field, and the window.
+     * At most 400 nodes are looked at. Two chats with the same title in a
+     * reused view still hash the same: accessibility shows nothing else
+     * that tells them apart (said to the computer as the kind).
+     */
+    static Conversation conversation(AccessibilityNodeInfo field) {
         android.view.accessibility.AccessibilityWindowInfo w = field.getWindow();
         AccessibilityNodeInfo root = w == null ? null : w.getRoot();
-        if (w != null && w.getTitle() != null) {
-            parts.add(w.getTitle().toString());
-        }
+        String windowTitle = w == null ? "" : io.github.c0decave.axross.companion.protocol.Messenger.normal(w.getTitle());
+        String pane = "";
+        String title = "";
         if (root != null) {
-            java.util.ArrayDeque<AccessibilityNodeInfo[]> todo = new java.util.ArrayDeque<>();
-            todo.add(new AccessibilityNodeInfo[] {root, null});
+            android.graphics.Rect wb = new android.graphics.Rect();
+            root.getBoundsInScreen(wb);
+            android.graphics.Rect fb = new android.graphics.Rect();
+            field.getBoundsInScreen(fb);
+            int band = wb.top + Math.max(1, wb.height() / 5);
+            int bestTop = Integer.MAX_VALUE;
+            int bestLeft = Integer.MAX_VALUE;
+            java.util.ArrayDeque<AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
+            todo.add(root);
             int seen = 0;
-            while (!todo.isEmpty() && seen < 400 && parts.size() < 6) {
-                AccessibilityNodeInfo[] pair = todo.poll();
-                AccessibilityNodeInfo n = pair[0];
-                boolean inBar = pair[1] != null;
+            while (!todo.isEmpty() && seen < 400) {
+                AccessibilityNodeInfo n = todo.poll();
                 seen++;
-                CharSequence cls = n.getClassName();
-                boolean bar = inBar || (cls != null && cls.toString().endsWith("Toolbar"));
-                boolean heading = Build.VERSION.SDK_INT >= 28 && n.isHeading();
-                if ((bar || heading) && n.getText() != null && !n.isEditable() && !n.isPassword()) {
-                    parts.add(n.getText().toString());
+                if (Build.VERSION.SDK_INT >= 28 && pane.isEmpty() && n.getPaneTitle() != null) {
+                    pane = io.github.c0decave.axross.companion.protocol.Messenger.normal(n.getPaneTitle());
+                }
+                CharSequence t = n.getText();
+                if (t != null && !n.isEditable() && !n.isPassword() && n.isVisibleToUser()) {
+                    android.graphics.Rect r = new android.graphics.Rect();
+                    n.getBoundsInScreen(r);
+                    if (!r.isEmpty() && r.top < band && r.bottom <= fb.top
+                            && (r.top < bestTop || (r.top == bestTop && r.left < bestLeft))) {
+                        String s = io.github.c0decave.axross.companion.protocol.Messenger.normal(t);
+                        if (!s.isEmpty()) {
+                            title = s;
+                            bestTop = r.top;
+                            bestLeft = r.left;
+                        }
+                    }
                 }
                 for (int i = 0; i < n.getChildCount(); i++) {
                     AccessibilityNodeInfo c = n.getChild(i);
                     if (c != null) {
-                        todo.add(new AccessibilityNodeInfo[] {c, bar ? c : null});
+                        todo.add(c);
                     }
                 }
             }
         }
-        return io.github.c0decave.axross.companion.protocol.Messenger.name(parts.toArray(new String[0]));
+        StringBuilder path = new StringBuilder();
+        AccessibilityNodeInfo p = field;
+        for (int depth = 0; p != null && depth < 32; depth++) {
+            String id = p.getViewIdResourceName();
+            path.insert(0, (id == null ? "?" : id) + "/");
+            p = p.getParent();
+        }
+        String kind = !title.isEmpty() ? "title"
+                : (!pane.isEmpty() || !windowTitle.isEmpty()) ? "window" : "none";
+        String hash = io.github.c0decave.axross.companion.protocol.Messenger.name(
+                windowTitle, pane, title, path.toString(), String.valueOf(field.getWindowId()));
+        return new Conversation(hash, kind);
     }
 
     /**
@@ -272,8 +321,9 @@ public final class ControlService extends AccessibilityService {
             return io.github.c0decave.axross.companion.protocol.Json.obj("field", null);
         }
         String token = io.github.c0decave.axross.companion.protocol.Tokens.nonce().substring(0, 32);
+        Conversation conv = conversation(f);
         synchronized (targets) {
-            targets.put(token, new Target(f, pkgOf(f), context(f)));
+            targets.put(token, new Target(f, pkgOf(f), conv.hash));
             while (targets.size() > 16) {
                 targets.remove(targets.keySet().iterator().next());
             }
@@ -282,7 +332,8 @@ public final class ControlService extends AccessibilityService {
                 "field", token,
                 "package", pkgOf(f),
                 "password", f.isPassword(),
-                "multiline", f.isMultiLine());
+                "multiline", f.isMultiLine(),
+                "conversation", conv.kind);
     }
 
     /**
@@ -297,11 +348,21 @@ public final class ControlService extends AccessibilityService {
         }
         AccessibilityNodeInfo now = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (t == null || now == null || !now.isEditable() || !now.equals(t.node)
-                || !pkgOf(now).equals(t.pkg) || !context(now).equals(t.context)) {
+                || !pkgOf(now).equals(t.pkg) || !conversation(now).hash.equals(t.context)) {
             throw new RequestException(ErrorCode.FOCUS_CHANGED,
                     "this is not the field (or the chat) the typing began in: nothing was typed or sent");
         }
         return now;
+    }
+
+    /**
+     * input.check (buddy review 5, N5-M1): whether the bound field (and
+     * chat) still has the focus - asked right before the computer sends an
+     * editing key (Backspace, an arrow) by ADB; focus_changed otherwise.
+     */
+    void check(String token) throws RequestException {
+        checkAllowed();
+        same(token);
     }
 
     /** Revision 4 (input.enter): the IME's action (send) in the bound field. */

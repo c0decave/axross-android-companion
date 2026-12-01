@@ -38,7 +38,7 @@ public final class Messenger {
         }
     }
 
-    /** input.enter's field (the token input.focus gave). */
+    /** input.enter's and input.check's field (the token input.focus gave). */
     public static final class Enter {
         public final String field;
 
@@ -72,6 +72,7 @@ public final class Messenger {
         switch (method) {
             case "input.focus":
             case "input.enter":
+            case "input.check":
             case "window.foreground":
             case "clipboard.get":
             case "clipboard.clear":
@@ -90,6 +91,7 @@ public final class Messenger {
         switch (method) {
             case "input.focus":
             case "input.enter":
+            case "input.check":
                 return "control";
             case "window.foreground":
                 return "screen";
@@ -127,7 +129,8 @@ public final class Messenger {
             case "clipboard.clear":
             case "notifications.list":
                 return Requests.NONE;
-            case "input.enter": {
+            case "input.enter":
+            case "input.check": {
                 String f = p.reqString("field", 32, 32);
                 if (!hex(f)) {
                     throw RequestException.bad("field", "field must be 32 hex digits");
@@ -167,6 +170,36 @@ public final class Messenger {
             }
         }
         return !s.isEmpty();
+    }
+
+    /**
+     * A title as shown, compared fairly: NFC, without zero-width and
+     * direction marks, white space collapsed and trimmed.
+     */
+    public static String normal(CharSequence cs) {
+        if (cs == null) {
+            return "";
+        }
+        String s = java.text.Normalizer.normalize(cs.toString(), java.text.Normalizer.Form.NFC);
+        StringBuilder b = new StringBuilder(s.length());
+        boolean space = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= '\u200B' && c <= '\u200F') || (c >= '\u202A' && c <= '\u202E')
+                    || (c >= '\u2066' && c <= '\u2069') || c == '\uFEFF') {
+                continue;
+            }
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                space = b.length() > 0;
+                continue;
+            }
+            if (space) {
+                b.append(' ');
+                space = false;
+            }
+            b.append(c);
+        }
+        return b.toString();
     }
 
     /**

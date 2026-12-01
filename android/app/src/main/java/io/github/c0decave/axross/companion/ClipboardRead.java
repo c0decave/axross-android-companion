@@ -46,30 +46,44 @@ final class ClipboardRead {
     /** Reading a picture's bytes may take this long (a slow provider). */
     static final long READ_MS = 3_000;
 
+    /**
+     * One read asked for: its own latch and result, so a worker that comes
+     * back late (a slow provider) can only answer the read it was started
+     * for - never a later one (buddy review 5, N5-L5).
+     */
+    private static final class Pending {
+        final CountDownLatch latch = new CountDownLatch(1);
+        Clip result;
+    }
+
     private static final Object LOCK = new Object();
-    private static CountDownLatch waiting;
-    private static Clip result;
+    private static Pending waiting;
+    /** The worker reading a clip now (a stuck provider keeps it busy). */
+    private static Thread reader;
 
     private ClipboardRead() {
     }
 
     /** Waits up to {@code ms} for the activity's read (one at a time). */
     static Clip await(long ms) throws RequestException, InterruptedException {
-        CountDownLatch mine = new CountDownLatch(1);
+        Pending mine = new Pending();
         synchronized (LOCK) {
             if (waiting != null) {
                 throw new RequestException(ErrorCode.BUSY, "the clipboard is being read already");
             }
+            if (reader != null && reader.isAlive()) {
+                // (no pile of threads behind one slow app)
+                throw new RequestException(ErrorCode.BUSY, "an earlier read still waits for a slow app");
+            }
             waiting = mine;
-            result = null;
         }
         try {
-            if (!mine.await(ms, TimeUnit.MILLISECONDS)) {
+            if (!mine.latch.await(ms, TimeUnit.MILLISECONDS)) {
                 throw new RequestException(ErrorCode.UNAVAILABLE,
                         "the clipboard could not be read (start ClipboardReadActivity from the shell; the phone must be unlocked)");
             }
             synchronized (LOCK) {
-                return result;
+                return mine.result;
             }
         } finally {
             synchronized (LOCK) {
@@ -97,17 +111,26 @@ final class ClipboardRead {
         ClipboardManager cm = c.getSystemService(ClipboardManager.class);
         ClipData data = cm == null ? null : cm.getPrimaryClip();
         Context app = c.getApplicationContext();
-        Thread t = new Thread(() -> {
-            Clip clip = read(app, data);
-            synchronized (LOCK) {
-                if (waiting != null) {
-                    result = clip;
-                    waiting.countDown();
-                }
+        synchronized (LOCK) {
+            // (one worker at a time, checked and set under one lock)
+            final Pending forRead = waiting;
+            if (forRead == null || (reader != null && reader.isAlive())) {
+                return;
             }
-        }, "axross-clipboard-read");
-        t.setDaemon(true);
-        t.start();
+            Thread t = new Thread(() -> {
+                Clip clip = read(app, data);
+                synchronized (LOCK) {
+                    // (only the read it was started for; given up: dropped)
+                    if (waiting == forRead) {
+                        forRead.result = clip;
+                        forRead.latch.countDown();
+                    }
+                }
+            }, "axross-clipboard-read");
+            t.setDaemon(true);
+            reader = t;
+            t.start();
+        }
     }
 
     /** Whether the phone marks the clip sensitive (a password manager's copy). */
@@ -170,28 +193,54 @@ final class ClipboardRead {
         return new Clip(s, null, null);
     }
 
-    /** An image's bytes (at most Messenger.MAX_CLIP_IMAGE), or null. */
+    /**
+     * An image's bytes (at most Messenger.MAX_CLIP_IMAGE), or null. At the
+     * deadline the stream is closed from a timer, so a read() blocked in a
+     * slow provider ends too (N5-L5).
+     */
     private static byte[] bytes(Context c, Uri uri) {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) {
                 return null;
             }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            long until = android.os.SystemClock.elapsedRealtime() + READ_MS;
-            while ((n = in.read(buf)) > 0) {
-                if (android.os.SystemClock.elapsedRealtime() > until) {
-                    return null;
+            Thread timer = new Thread(() -> {
+                try {
+                    Thread.sleep(READ_MS);
+                } catch (InterruptedException e) {
+                    return;
                 }
-                if (out.size() + n > Messenger.MAX_CLIP_IMAGE) {
-                    return null;
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                    // (closed already)
                 }
-                out.write(buf, 0, n);
+            }, "axross-clipboard-deadline");
+            timer.setDaemon(true);
+            timer.start();
+            try {
+                return readAll(in);
+            } finally {
+                timer.interrupt();
             }
-            return out.toByteArray();
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static byte[] readAll(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        long until = android.os.SystemClock.elapsedRealtime() + READ_MS;
+        while ((n = in.read(buf)) > 0) {
+            if (android.os.SystemClock.elapsedRealtime() > until) {
+                return null;
+            }
+            if (out.size() + n > Messenger.MAX_CLIP_IMAGE) {
+                return null;
+            }
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 }

@@ -369,6 +369,14 @@
    "result": {
     "$ref": "#/$defs/empty.result"
    }
+  },
+  "input.check": {
+   "params": {
+    "$ref": "#/$defs/input.check.params"
+   },
+   "result": {
+    "$ref": "#/$defs/empty.result"
+   }
   }
  },
  "x-events": {
@@ -3138,6 +3146,14 @@
     },
     "multiline": {
      "type": "boolean"
+    },
+    "conversation": {
+     "type": "string",
+     "enum": [
+      "title",
+      "window",
+      "none"
+     ]
     }
    },
    "required": [
@@ -3289,6 +3305,18 @@
   },
   "clipboard.clear.params": {
    "type": "object"
+  },
+  "input.check.params": {
+   "type": "object",
+   "properties": {
+    "field": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    }
+   },
+   "required": [
+    "field"
+   ]
   }
  }
 }

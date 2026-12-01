@@ -66,6 +66,18 @@ user turns it on in the app; there is still no network permission.
   new "keep_awake" switch (WAKE_LOCK, per session); the mirror keeps only
   title, text and actions while a session listens, with HMAC keys;
   optins.changed sent in order; input expiry on elapsedRealtime.
+- From buddy review 5: `input.check {field}` (capability `input.check`)
+  checks the bound field before the computer sends an editing key by ADB;
+  the conversation hash takes the chat title by its place (the topmost
+  text above the field in the window's top fifth - not a "Toolbar" class
+  name, which androidx and Compose toolbars don't report), normalised,
+  without the subtitle ("typing…" no longer breaks a typing run), plus the
+  window's and pane's titles, the field's view-id path and window;
+  `input.focus` says how strong it is (`conversation`: title, window,
+  none); two chats with the same title in a reused view are a stated
+  limit. `clipboard.get`: each read has its own answer (a late worker
+  never answers a later request), one worker at a time, the picture's
+  stream closed at its deadline.
 
 ## 0.1.3 (2026-11-26)
 

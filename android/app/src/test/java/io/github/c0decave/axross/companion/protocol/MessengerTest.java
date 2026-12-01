@@ -128,4 +128,22 @@ public class MessengerTest {
         assertTrue(Protocol.OPTINS.contains("keep_awake"));
         assertTrue(Protocol.CAPABILITIES.containsAll(Arrays.asList("input.enter", "clipboard.clear", "keep_awake")));
     }
+
+    /**
+     * Buddy review 5: input.check (an editing key's check) parses as Enter
+     * does and needs control; a title compares normalised - a subtitle is
+     * no part of it, marks and spacing don't count.
+     */
+    @Test
+    public void reviewFiveMethods() throws Exception {
+        assertTrue(Messenger.handles("input.check"));
+        assertEquals(KEY, ((Messenger.Enter) parse("input.check", "field", KEY)).field);
+        refused("field", "input.check", "field", "short");
+        assertEquals("control", Messenger.optIn("input.check"));
+        assertTrue(Protocol.CAPABILITIES.contains("input.check"));
+        assertEquals("Anna Schmidt", Messenger.normal("  Anna\u200B  Schmidt\u202C "));
+        assertEquals("Anna", Messenger.normal("\u2068Anna\u2069"));
+        assertEquals(Messenger.normal("Jose\u0301"), Messenger.normal("Jos\u00e9"));
+        assertEquals("", Messenger.normal(null));
+    }
 }

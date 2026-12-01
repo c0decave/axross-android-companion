@@ -856,7 +856,8 @@ events `notification.posted` and `notification.removed`), the switches
 `clipboard.get`, `window.foreground`, `share` and `notifications` (and,
 from buddy review 4, `input.enter`, `clipboard.clear`, `keep_awake` with
 the methods `input.enter`, `clipboard.clear`, `screen.keep_awake` and the
-switch `keep_awake`). A
+switch `keep_awake`; from buddy review 5, `input.check` with the method
+`input.check` and `input.focus`'s `conversation`). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
@@ -1024,17 +1025,30 @@ a switch of its own, off until the phone's user turns it on in the app:
 ### Typing into the focused field
 
 - `input.focus` `{}` → `{"field": "<32 hex>" | null, "package",
-  "password", "multiline"}`: the focused editable field, by a random token
-  - never its text; `"field": null` when no editable field has the focus.
-  The companion keeps, for the token, the field's node (its window and
-  source node), its app and a hash of the conversation around it (the
-  window's title, its toolbar and heading texts). Needs the accessibility
-  service (`service_disabled` otherwise).
+  "password", "multiline", "conversation"}`: the focused editable field, by
+  a random token - never its text; `"field": null` when no editable field
+  has the focus. The companion keeps, for the token, the field's node (its
+  window and source node), its app and a hash of the conversation around
+  it: the chat's title - the topmost text in the top fifth of the window,
+  above the field, as a toolbar shows it (found by its place: androidx and
+  Compose toolbars report no "Toolbar" class), normalised (NFC, no
+  zero-width or direction marks, white space collapsed); a subtitle below
+  it ("online", "typing…") is not part of it - the window's and the pane's
+  titles, the view-id path from the window's root to the field, and the
+  window. `conversation` says how strong that is: `"title"` (a title was
+  found), `"window"` (only the window's or a pane's title), `"none"`. Two
+  chats with the same title shown in the same reused view hash the same:
+  accessibility shows nothing else that tells them apart. Needs the
+  accessibility service (`service_disabled` otherwise).
 - `input.text` takes `field` (the token) besides `text` and `mode`: unless
   the focused field is that same node, in the same app and conversation,
   nothing is typed and the answer is `focus_changed`. `input.enter`
   `{field}` → `{}` performs the field's IME action (Enter: send) under the
-  same check (Android 11+, `not_implemented` before). A client takes the
+  same check (Android 11+, `not_implemented` before). `input.check`
+  `{field}` → `{}` (capability `input.check`) only makes the check:
+  `focus_changed` when the field (or its chat) no longer has the focus - a
+  client asks it right before an editing key (Backspace, an arrow) it
+  sends by ADB, which the companion cannot check itself. A client takes the
   token once, when typing starts, and sends every piece of that typing -
   and its Enter - with it: when the phone moves to another chat, another
   dialog or app, the companion refuses, and the client stops that typing.
@@ -1072,7 +1086,10 @@ starts `ClipboardReadActivity` from the shell (`am start -n
 <package>/io.github.c0decave.axross.companion.ClipboardReadActivity`;
 exported to DUMP only, as `ShellStartActivity`); it reads the clip once it
 has the focus and finishes. Not read in time (the phone locked, the start
-refused): `unavailable`. One read at a time (`busy`).
+refused): `unavailable`. One read at a time (`busy`), and none while an
+earlier read still waits for a slow app's provider (`busy`): each read
+has its own answer, so a late one never answers a later request; a
+picture's stream is closed at its 3 s deadline.
 
 ### The notification mirror
 

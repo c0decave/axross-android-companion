@@ -340,6 +340,16 @@ final class Backend implements Session.Handler {
                 call.ok(Json.obj());
                 return;
             }
+            case "input.check": {
+                ControlService control = ControlService.get();
+                if (control == null) {
+                    throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
+                            Json.obj("service", "accessibility"));
+                }
+                control.check(((io.github.c0decave.axross.companion.protocol.Messenger.Enter) call.value).field);
+                call.ok(Json.obj());
+                return;
+            }
             case "clipboard.clear":
                 clearClipboard();
                 call.ok(Json.obj());

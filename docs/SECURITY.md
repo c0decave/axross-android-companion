@@ -82,12 +82,17 @@ each is enforced.
   computer, and ignore taps through an overlay.
 - **Typing goes only where it began.** `input.focus` gives a random token
   for the focused field; the companion keeps the field's node, app and a
-  hash of its conversation (window title, toolbar and heading texts).
-  `input.text` and `input.enter` with that token are refused
-  (`focus_changed`) unless the focused field is that same node in the same
-  app and conversation - so text and Enter don't go into another field,
-  dialog, app or (where the app shows its title) another chat. The field's
-  text is never sent; a password field is only ever set, never read.
+  hash of its conversation (the chat title above the field, without its
+  subtitle; the window's and pane's titles; the field's view-id path and
+  window). `input.text`, `input.enter` and `input.check` with that token
+  are refused (`focus_changed`) unless the focused field is that same node
+  in the same app and conversation - so text and Enter don't go into
+  another field, dialog, app or (where the app shows its title) another
+  chat. **Limit:** two chats with the same title (two contacts named
+  "Mama") shown in the same reused view can't be told apart, nor chats in
+  an app that shows no title (`conversation` says "window" or "none").
+  The field's text is never sent; a password field is only ever set, never
+  read.
 - **Seeing is not doing.** Opening or answering a mirrored notification
   acts as the user: it needs the "control" switch too.
 - **Sensitive clips stay.** A clip marked sensitive (`EXTRA_IS_SENSITIVE`)
