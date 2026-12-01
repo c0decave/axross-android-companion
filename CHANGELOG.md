@@ -31,6 +31,19 @@ user turns it on in the app; there is still no network permission.
   `no_focus`, `gesture_failed`.
 - `clipboard.set` behind a third switch ("clipboard"), shown in the service's notification while on.
 - New permission: `FOREGROUND_SERVICE_MEDIA_PROJECTION` only.
+- From the buddy's chaos review and review 3:
+  - `input.*` may carry `not_after_ms` (from `hello`, the companion's
+    clock): input arriving or waiting past it is answered `expired` and
+    never done; capability `input.expiry`.
+  - `hello` names the session (`session`, "<instance>:<number>");
+    `sms.status`'s `not_found` lists `open_sessions` (taken before the
+    look-up): "never accepted" is proven once the carrying session is
+    closed, never by waiting.
+  - Every switch change goes to every session as `optins.changed`; `ping`
+    answers carry `optins`.
+  - The clipboard's answer is decided by one compare-and-set (never
+    "could not be set" for a clip set later); the SMS rate limiter runs
+    on the monotonic clock.
 
 ## 0.1.3 (2026-11-26)
 
