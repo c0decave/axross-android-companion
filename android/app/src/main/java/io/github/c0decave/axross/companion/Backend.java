@@ -82,6 +82,21 @@ final class Backend implements Session.Handler {
         }
     }
 
+    /** An event for every authenticated session, subscribed or not. */
+    void toAll(String event, Map<String, Object> data) {
+        for (Session s : service.sessions()) {
+            if (s.authenticated()) {
+                s.event(event, data);
+            }
+        }
+    }
+
+    /** ping's answer carries the switches (buddy review 3, N3-M1). */
+    @Override
+    public Map<String, Object> pingState(Session session) {
+        return Json.obj("optins", OptIns.state(service));
+    }
+
     /** An event for every session subscribed to it. */
     void broadcast(String event, Map<String, Object> data) {
         for (Session s : service.sessions()) {

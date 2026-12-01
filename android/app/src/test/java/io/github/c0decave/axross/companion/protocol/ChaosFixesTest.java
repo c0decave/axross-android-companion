@@ -83,4 +83,24 @@ public class ChaosFixesTest {
         }
         assertTrue("still reading after its connection ended", !Session.reading().contains(name));
     }
+
+    /** Review 3, N3-M1: ping's answer carries what the handler adds (the switches). */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void pingCarriesTheHandlersState() throws Exception {
+        try (Wire w = new Wire()) {
+            w.start(new SessionTest.Echo() {
+                @Override
+                public Map<String, Object> pingState(Session session) {
+                    return Json.obj("optins", Json.obj("control", false));
+                }
+            });
+            w.handshake();
+            w.send(req(3, "ping", Json.obj()));
+            Map<String, Object> r = w.nextJson();
+            Map<String, Object> result = (Map<String, Object>) r.get("result");
+            assertTrue(result.containsKey("time"));
+            assertEquals(Boolean.FALSE, ((Map<?, ?>) result.get("optins")).get("control"));
+        }
+    }
 }

@@ -52,6 +52,14 @@ public final class Session {
         }
 
         /**
+         * What ping's answer carries besides the time (the switches): quick,
+         * it runs on the reader thread.
+         */
+        default Map<String, Object> pingState(Session session) {
+            return Json.obj();
+        }
+
+        /**
          * A request has been parsed and is about to be queued for
          * {@link #handle} (on the reader thread, in the order the requests
          * came: what is noted here is there for every later request). Must
@@ -400,9 +408,16 @@ public final class Session {
             return;
         }
         switch (method) {
-            case "ping":
-                reply(id, Json.obj("time", System.currentTimeMillis()));
+            case "ping": {
+                Map<String, Object> r = Json.obj("time", System.currentTimeMillis());
+                try {
+                    r.putAll(handler.pingState(this));
+                } catch (RuntimeException e) {
+                    log.warn("session " + number + ": ping state failed: " + e.getClass().getSimpleName());
+                }
+                reply(id, r);
                 return;
+            }
             case "subscribe":
                 subscribed.addAll(((Requests.Events) value).events);
                 reply(id, Json.obj("events", subscriptions()));

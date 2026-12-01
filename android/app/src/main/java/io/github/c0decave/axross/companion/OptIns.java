@@ -48,6 +48,10 @@ final class OptIns {
         if (cs != null) {
             // (the service's notification says when the clipboard is on)
             cs.timers().execute(cs::updateNotification);
+            // every client is told at once: one that steers the phone by
+            // other means (keys over adb) must stop (buddy review 3, N3-M1)
+            Map<String, Object> now = state(c);
+            cs.timers().execute(() -> cs.backend().toAll("optins.changed", now));
         }
     }
 

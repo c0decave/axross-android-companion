@@ -858,7 +858,13 @@ in the app, each part with a switch of its own:
 - `clipboard` - "Let the computer set the clipboard".
 
 No method, intent or extra changes a switch; `hello` and `status` report
-them as `optins`. The switches are the phone user's consent, shown on the
+them as `optins`, and so does every `ping` answer. Every change is sent at
+once to every authenticated session, subscribed or not, as the event
+`optins.changed` (data: the `optins` object). A client that steers the
+phone by other means too (key events over `adb shell input`, which the
+companion never sees) must stop when `control` goes off: it should read
+the switch (`status`, `ping`, or the event) before each batch of such
+input. The switches are the phone user's consent, shown on the
 phone - not a boundary against the computer the phone is connected to: an
 ADB shell can open the app and tap them as a finger can (docs/SECURITY.md). Turning one off stops what it allowed at once (the stream ends
 with `screen.state` `stopped`, reason `opt_out`). On top of the switches

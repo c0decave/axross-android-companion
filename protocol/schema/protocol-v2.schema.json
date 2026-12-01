@@ -338,6 +338,9 @@
   },
   "screen.stats": {
    "$ref": "#/$defs/event.screen.stats"
+  },
+  "optins.changed": {
+   "$ref": "#/$defs/OptIns"
   }
  },
  "x-error-codes": [
@@ -1321,6 +1324,9 @@
     "time": {
      "type": "integer",
      "minimum": 0
+    },
+    "optins": {
+     "$ref": "#/$defs/OptIns"
     }
    },
    "required": [
