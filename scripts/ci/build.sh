@@ -30,6 +30,27 @@ annotate() { # level title message (message: newlines kept)
     echo "::$1 title=$2::$msg"
 }
 
+# One error annotation per failing JUnit test (name + the first lines of the
+# failure), read from the XML reports: the HTML report and the job log may be
+# out of reach.
+annotate_test_failures() {
+    python3 -I - android/app/build/test-results/testDebugUnitTest <<'PY' || true
+import glob, os, sys, xml.etree.ElementTree as ET
+n = 0
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.xml"))):
+    for tc in ET.parse(f).getroot().iter("testcase"):
+        for bad in list(tc.findall("failure")) + list(tc.findall("error")):
+            n += 1
+            if n > 40:
+                continue
+            text = (bad.get("message") or "") + "\n" + (bad.text or "")
+            text = "\n".join(text.strip().splitlines()[:25])[:3500]
+            text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=test {tc.get('classname','')}.{tc.get('name','')}::{text}")
+print(f"::notice title=failing tests::{n}")
+PY
+}
+
 # Gradle, with what went wrong as an annotation when it fails (logs may be
 # out of reach). gradle_run NAME FATAL ARGS...
 gradle_run() {
@@ -44,6 +65,7 @@ gradle_run() {
         why=$(awk '/^\* What went wrong:/{on=1} /^\* Try:/{on=0} on' "$log" | head -c 3800)
         [ -n "$why" ] || why=$(grep -E 'FAILED|error:|Error' "$log" | tail -30 | head -c 3800)
         annotate "$([ "$fatal" = 1 ] && echo error || echo warning)" "gradle $name" "$why"
+        [ "$name" = tests ] && annotate_test_failures
         [ "$fatal" = 1 ] && exit "$status"
     fi
     return 0
