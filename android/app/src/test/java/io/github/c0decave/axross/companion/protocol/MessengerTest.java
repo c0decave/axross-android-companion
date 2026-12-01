@@ -150,13 +150,13 @@ public class MessengerTest {
     /** Buddy review 6: input.key's parameters; texts that are no title. */
     @Test
     public void reviewSixMethods() throws Exception {
-        Messenger.EditKey k = (Messenger.EditKey) parse("input.key", "field", KEY, "key", "backspace", "count", 5);
+        Messenger.EditKey k = (Messenger.EditKey) parse("input.key", "field", KEY, "key", "backspace", "count", 5L);
         assertEquals(KEY, k.field);
         assertEquals("backspace", k.key);
         assertEquals(5, k.count);
         assertEquals(1, ((Messenger.EditKey) parse("input.key", "field", KEY, "key", "left")).count);
         refused("key", "input.key", "field", KEY, "key", "tab");
-        refused("count", "input.key", "field", KEY, "key", "delete", "count", 65);
+        refused("count", "input.key", "field", KEY, "key", "delete", "count", 65L);
         assertEquals("control", Messenger.optIn("input.key"));
         assertTrue(Protocol.CAPABILITIES.contains("input.key"));
         for (String no : new String[] {"Tap to return to call", "12:03", "Today", "Gestern", "12.03.2026",
