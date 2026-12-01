@@ -88,6 +88,17 @@ user turns it on in the app; there is still no network permission.
   description, and passes over known non-titles (call bar, timer, date
   chip, pinned message, app/list headers; `Messenger.notATitle`), not
   trusting a title under one ("window").
+- From buddy review 7: the title rule is plain Java (`TitleRule`, tested
+  by `TitleRuleTest` with WhatsApp-, Telegram- and two-pane-like
+  layouts). A container's content description is only a fallback when no
+  text node gives a title, never from a clickable or focusable node, a
+  button or an image, nor a navigation label ("Navigate up", "Back",
+  "Zurück", "Nach oben", "More options", ...), and never strong
+  ("window") - WhatsApp's Up button can't become every chat's title.
+  Navigation and call buttons' labels joined `notATitle`. The emulator
+  smoke test annotates its failure: the failed checks or the step it
+  stopped at, the last steps, the reference client's and the app's last
+  lines.
 
 ## 0.1.3 (2026-11-26)
 

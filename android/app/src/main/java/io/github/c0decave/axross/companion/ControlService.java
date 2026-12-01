@@ -239,42 +239,29 @@ public final class ControlService extends AccessibilityService {
     }
 
     /**
-     * The conversation a field is in (buddy review 5, N5-L4; review 6,
-     * N6-L3): the chat's title - the topmost text of the window's top fifth
-     * above the field and over the field's own column (a two-pane layout's
-     * list header beside it is not the chat's), its first line only (a
-     * Compose header merges title and subtitle), from a node's text or,
-     * for a header container that draws its text itself (Telegram), its
-     * description up to the first ", " - found by place, not by a class
-     * name, which androidx and Compose toolbars do not report. Texts that
-     * are known not to be a title (a call bar, a timer, a date chip, a
-     * pinned-message label, an app or tab name: {@code Messenger.notATitle})
-     * are passed over - and when one of them tops the band, the title found
-     * below it is not trusted ("window"). Also the window's and pane's
-     * titles, the view-id path from the window's root to the field, and
-     * the window. At most 400 nodes are looked at. Two chats with the same
-     * title in a reused view still hash the same: accessibility shows
-     * nothing else that tells them apart.
+     * The conversation a field is in (buddy reviews 5-7): the chat's title
+     * by {@link io.github.c0decave.axross.companion.protocol.TitleRule}
+     * (topmost text above the field in its column, known non-titles passed
+     * over, a container's description only as a weak fallback), the
+     * window's and pane's titles, the view-id path from the window's root
+     * to the field, and the window. At most 400 nodes are looked at. Two
+     * chats with the same title in a reused view still hash the same:
+     * accessibility shows nothing else that tells them apart.
      */
     static Conversation conversation(AccessibilityNodeInfo field) {
         android.view.accessibility.AccessibilityWindowInfo w = field.getWindow();
         AccessibilityNodeInfo root = w == null ? null : w.getRoot();
         String windowTitle = w == null ? "" : io.github.c0decave.axross.companion.protocol.Messenger.normal(w.getTitle());
         String pane = "";
-        String title = "";
-        boolean doubt = false;
+        io.github.c0decave.axross.companion.protocol.TitleRule.Pick pick =
+                io.github.c0decave.axross.companion.protocol.TitleRule.NONE;
         if (root != null) {
             android.graphics.Rect wb = new android.graphics.Rect();
             root.getBoundsInScreen(wb);
             android.graphics.Rect fb = new android.graphics.Rect();
             field.getBoundsInScreen(fb);
-            int band = wb.top + Math.max(1, wb.height() / 5);
-            int slack = fb.width() / 4;
-            int colLeft = fb.left - slack;
-            int colRight = fb.right + slack;
-            int bestTop = Integer.MAX_VALUE;
-            int bestLeft = Integer.MAX_VALUE;
-            int skippedTop = Integer.MAX_VALUE;
+            java.util.List<io.github.c0decave.axross.companion.protocol.TitleRule.Node> nodes =
+                    new java.util.ArrayList<>();
             java.util.ArrayDeque<AccessibilityNodeInfo> todo = new java.util.ArrayDeque<>();
             todo.add(root);
             int seen = 0;
@@ -284,34 +271,17 @@ public final class ControlService extends AccessibilityService {
                 if (Build.VERSION.SDK_INT >= 28 && pane.isEmpty() && n.getPaneTitle() != null) {
                     pane = io.github.c0decave.axross.companion.protocol.Messenger.normal(n.getPaneTitle());
                 }
+                android.graphics.Rect r = new android.graphics.Rect();
+                n.getBoundsInScreen(r);
                 CharSequence t = n.getText();
-                if (t == null && n.getChildCount() > 0 && n.getContentDescription() != null) {
-                    // (a header container that draws its own text)
-                    String d = n.getContentDescription().toString();
-                    int comma = d.indexOf(", ");
-                    t = comma > 0 ? d.substring(0, comma) : d;
-                }
-                if (t != null && !n.isEditable() && !n.isPassword() && n.isVisibleToUser()) {
-                    android.graphics.Rect r = new android.graphics.Rect();
-                    n.getBoundsInScreen(r);
-                    int mid = (r.left + r.right) / 2;
-                    if (!r.isEmpty() && r.top < band && r.bottom <= fb.top
-                            && mid >= colLeft && mid <= colRight) {
-                        String raw = t.toString();
-                        int nl = raw.indexOf('\n');
-                        String s = io.github.c0decave.axross.companion.protocol.Messenger.normal(
-                                nl >= 0 ? raw.substring(0, nl) : raw);
-                        if (s.isEmpty()) {
-                            // (nothing)
-                        } else if (io.github.c0decave.axross.companion.protocol.Messenger.notATitle(s)) {
-                            skippedTop = Math.min(skippedTop, r.top);
-                        } else if (r.top < bestTop || (r.top == bestTop && r.left < bestLeft)) {
-                            title = s;
-                            bestTop = r.top;
-                            bestLeft = r.left;
-                        }
-                    }
-                }
+                CharSequence d = n.getContentDescription();
+                CharSequence cls = n.getClassName();
+                nodes.add(new io.github.c0decave.axross.companion.protocol.TitleRule.Node(
+                        t == null ? null : t.toString(), d == null ? null : d.toString(),
+                        cls == null ? "" : cls.toString(), n.getChildCount(),
+                        n.isClickable() || n.isLongClickable(), n.isFocusable(),
+                        n.isEditable(), n.isPassword(), n.isVisibleToUser(),
+                        r.left, r.top, r.right, r.bottom));
                 for (int i = 0; i < n.getChildCount(); i++) {
                     AccessibilityNodeInfo c = n.getChild(i);
                     if (c != null) {
@@ -319,8 +289,10 @@ public final class ControlService extends AccessibilityService {
                     }
                 }
             }
-            doubt = !title.isEmpty() && skippedTop < bestTop;
+            pick = io.github.c0decave.axross.companion.protocol.TitleRule.pick(
+                    nodes, wb.top, wb.height(), fb.left, fb.top, fb.right);
         }
+        String title = pick.title;
         StringBuilder path = new StringBuilder();
         AccessibilityNodeInfo p = field;
         for (int depth = 0; p != null && depth < 32; depth++) {
@@ -328,7 +300,7 @@ public final class ControlService extends AccessibilityService {
             path.insert(0, (id == null ? "?" : id) + "/");
             p = p.getParent();
         }
-        String kind = !title.isEmpty() && !doubt ? "title"
+        String kind = "title".equals(pick.kind) ? "title"
                 : (!title.isEmpty() || !pane.isEmpty() || !windowTitle.isEmpty()) ? "window" : "none";
         String hash = io.github.c0decave.axross.companion.protocol.Messenger.name(
                 windowTitle, pane, title, path.toString(), String.valueOf(field.getWindowId()));

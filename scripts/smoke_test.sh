@@ -46,7 +46,16 @@ PORT=${COMPANION_PORT:-38999}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$OUT"
-say() { printf '%s\n' "smoke: $*"; }
+: > "$OUT/steps.log"
+: > "$OUT/fails.txt"
+# every step said is kept (steps.log); a FAIL also in fails.txt - for the
+# annotation when the test fails (buddy review 7: a failure once came
+# without a reason)
+say() {
+    printf '%s\n' "smoke: $*"
+    printf '%s\n' "$*" >> "$OUT/steps.log"
+    case "$*" in FAIL*) printf '%s\n' "$*" >> "$OUT/fails.txt" ;; esac
+}
 app_log() { adb logcat -d -s axross-companion:V 2>/dev/null; }
 # (the first run's log is kept before the restart clears logcat)
 all_logcat() { cat "$OUT/logcat-run1.txt" 2>/dev/null; adb logcat -d 2>/dev/null; }
@@ -62,6 +71,34 @@ annotate() { # level title file-or-text
     msg=${msg//$'\n'/'%0A'}
     echo "::$1 title=$2::$msg"
 }
+
+# On a failing exit: one error annotation - the failed checks (or the step
+# it stopped at), the last steps, the reference client's last lines and the
+# app's last log lines.
+on_exit() {
+    local rc=$?
+    [ "$rc" -eq 0 ] && return
+    local body="$OUT/failure.txt" first
+    first=$(head -1 "$OUT/fails.txt" 2>/dev/null)
+    [ -n "$first" ] || first="stopped at: $(tail -1 "$OUT/steps.log" 2>/dev/null)"
+    {
+        echo "exit $rc - $first"
+        if [ -s "$OUT/fails.txt" ]; then
+            echo "--- failed checks"
+            cat "$OUT/fails.txt"
+        fi
+        echo "--- last steps"
+        tail -15 "$OUT/steps.log" 2>/dev/null
+        if [ -s "$OUT/client.log" ]; then
+            echo "--- the reference client's last lines"
+            tail -15 "$OUT/client.log"
+        fi
+        echo "--- the app's last log lines"
+        if [ -s "$OUT/app-log.txt" ]; then tail -20 "$OUT/app-log.txt"; else app_log | tail -20; fi
+    } > "$body" 2>/dev/null
+    annotate error "smoke test failed on API ${SDK:-unknown}" "$body"
+}
+trap on_exit EXIT
 
 finish() {
     adb logcat -d > "$OUT/logcat.txt" 2>/dev/null
@@ -162,8 +199,9 @@ adb forward "tcp:$PORT" localabstract:axross-companion || { say "adb forward fai
 # subscribed - the message.received check that does not depend on the
 # modem looping our own send back)
 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN" smoke --sms-to "$NUMBER" --out "$OUT" \
-    --inject "adb emu sms send 15550001234 {text}"
-result=$?
+    --inject "adb emu sms send 15550001234 {text}" 2>&1 | tee "$OUT/client.log"
+result=${PIPESTATUS[0]}
+[ "$result" -eq 0 ] || say "FAIL the reference client's smoke run (exit $result)"
 
 # eight more tokens: the first is pushed out, the newest works
 for i in 1 2 3 4 5 6 7 8; do
@@ -222,7 +260,13 @@ if [ "$PID2" = "$PID" ]; then
     say "FAIL the restart kept the process (pid $PID)"
     result=1
 fi
-timeout 300 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN2" smoke-restart --out "$OUT" || result=1
+timeout 300 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN2" smoke-restart --out "$OUT" 2>&1 \
+    | tee -a "$OUT/client.log"
+rc=${PIPESTATUS[0]}
+if [ "$rc" -ne 0 ]; then
+    say "FAIL the reference client's restart run (exit $rc)"
+    result=1
+fi
 
 # The fallback start, and the launcher's screen that takes no token.
 TOKEN3=$(new_token)

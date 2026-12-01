@@ -94,7 +94,10 @@ each is enforced.
   told apart, nor chats in an app that shows no title (`conversation`
   says "window" or "none"); the title is found by its place, and a bar or
   header the companion does not recognise as no title (another language,
-  an unusual layout) may be taken for it.
+  an unusual layout) may be taken for it. A header container's content
+  description (cut at its first ", ") is used only when no text gives a
+  title, never from a button, an image, a clickable node or a navigation
+  label such as "Navigate up" - and never as a strong title ("window").
   The field's text is never sent; a password field is only ever set, never
   read.
 - **Seeing is not doing.** Opening or answering a mirrored notification

@@ -1033,19 +1033,26 @@ a switch of its own, off until the phone's user turns it on in the app:
   it: the chat's title - the topmost text in the top fifth of the window,
   above the field and over the field's own column (a two-pane layout's
   list header beside it does not count), its first line only, from a
-  node's text or, for a header container drawing its own text, its
-  description up to the first ", " (found by its place: androidx and
-  Compose toolbars report no "Toolbar" class), normalised (NFC, no
-  zero-width or direction marks, white space collapsed). A subtitle below
+  node's text (found by its place: androidx and Compose toolbars report
+  no "Toolbar" class), normalised (NFC, no zero-width or direction marks,
+  white space collapsed). Only when no text node gives a title, a header
+  container's content description may (an app that draws its header's
+  text itself), cut at its first ", " (a subtitle after it) - never from
+  a clickable or focusable node, a button or an image, nor a navigation
+  label ("Navigate up", "Back", "Zurück", "Nach oben", "More options",
+  ...); a title from a description is never strong: `conversation` is
+  then `"window"`. A subtitle below
   it ("online", "typing…") is not part of it. Texts known not to be a
   title - a call bar ("tap to return to call"), a timer, a date chip, a
-  pinned message's label, an app's or a list's own header, in English and
-  German - are passed over; when one tops the band, the title found below
+  pinned message's label, an app's or a list's own header, a navigation
+  or call button's label, in English and German - are passed over; when one tops the band, the title found below
   it is not trusted. Also the window's and the pane's titles, the view-id
   path from the window's root to the field, and the window.
-  `conversation` says how strong that is: `"title"` (a title was found
-  and trusted), `"window"` (only the window's or a pane's title, or a
-  title under a known non-title), `"none"`. Limits: two chats with the
+  `conversation` says how strong that is: `"title"` (a text node's title,
+  trusted), `"window"` (only the window's or a pane's title, a title
+  under a known non-title, or one from a description), `"none"`. The rule
+  is `protocol/TitleRule.java` (tested without a phone,
+  `TitleRuleTest`). Limits: two chats with the
   same title shown in the same reused view hash the same (accessibility
   shows nothing else that tells them apart); a bar or header in another
   language the list does not know may be taken for the title; a header

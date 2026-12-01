@@ -218,6 +218,9 @@ public final class Messenger {
             + "|november|december|januar|februar|märz|mai|juni|juli|oktober|dezember)( \\d{4})?"
             // a pinned message's label
             + "|pinned message|angepinnte nachricht|angeheftete nachricht"
+            // navigation and toolbar buttons' labels (buddy review 7, N7-L3)
+            + "|navigate up|back|zurück|nach oben|more options|weitere optionen|menu|menü"
+            + "|video call|voice call|call|videoanruf|sprachanruf|anrufen|anruf"
             // an app's or a list's own header
             + "|whatsapp|signal|telegram|threema|element|messages|nachrichten|chats|search|suche|calls|anrufe"
             + "|status|updates|communities|archived|archiviert");
