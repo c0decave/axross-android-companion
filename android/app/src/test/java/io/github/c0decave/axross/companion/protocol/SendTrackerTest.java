@@ -308,7 +308,9 @@ public class SendTrackerTest {
         assertNull(t.resolve(refused, "ref"));
         refused.fail(new RequestException(ErrorCode.NO_SUBSCRIPTION, "no SIM"));
         RequestException nf = notFound(t, "ref");
-        assertEquals(Json.obj("store", store, "dropped_through", 0L), nf.data);
+        // chaos BUG-08: the sessions still reading come along (none open here)
+        assertEquals(Json.obj("store", store, "dropped_through", 0L,
+                "open_sessions", java.util.Collections.emptyList()), nf.data);
         // never accepted: dropped_through (0) < F1
         assertTrue((Long) nf.data.get("dropped_through") < f1);
 
