@@ -82,7 +82,7 @@ public class ReviewOneTest {
             }
             assertTrue("closed as a slow reader", w.session.isOpen());
         } finally {
-            Session.clock = System::currentTimeMillis;
+            Session.clock = () -> System.nanoTime() / 1_000_000L;
         }
     }
 }

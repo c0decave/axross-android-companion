@@ -117,19 +117,18 @@ public final class ScreenService extends Service {
         if (st != null && st.session != session) {
             return false;
         }
-        if (s != null) {
-            s.main.post(() -> s.end(reason));
+        // (no stream: nothing of this session's to stop - an unused consent
+        // stays; the stream stopped is the one seen here, never one that
+        // started meanwhile: buddy review 2, C2)
+        if (st != null) {
+            s.main.post(() -> s.endWhen((p, cur, used) -> cur == st, reason));
         }
         return true;
     }
 
     /** The streamer's own error: ends the stream only if it is still the one. */
     private void streamerFailed(ScreenStreamer st) {
-        main.post(() -> {
-            if (current() == st) {
-                end("encoder");
-            }
-        });
+        main.post(() -> endWhen((p, cur, used) -> cur == st, "encoder"));
     }
 
     static void keyFrame() {
@@ -140,12 +139,12 @@ public final class ScreenService extends Service {
         }
     }
 
-    /** A session ended: its stream ends with it. */
+    /** A session ended: its stream ends with it (that stream, only). */
     static void sessionClosed(Session session) {
         ScreenService s = instance;
         ScreenStreamer st = s == null ? null : s.current();
         if (st != null && st.session == session) {
-            stopStream("session_closed");
+            s.main.post(() -> s.endWhen((p, cur, used) -> cur == st, "session_closed"));
         }
     }
 
@@ -177,6 +176,11 @@ public final class ScreenService extends Service {
         } catch (Exception e) {
             L.w("the screen stream could not start", e);
             st.stop();
+            // (the consent is spent: Android 14 makes one virtual display per
+            // consent - a retry asks the user again; review 2, C4)
+            used = true;
+            final MediaProjection spent = projection;
+            main.post(() -> endWhen((p, cur, u) -> p == spent && cur == null, "encoder"));
             throw new RequestException(ErrorCode.INTERNAL, "the stream could not start");
         }
         used = true;
@@ -223,6 +227,17 @@ public final class ScreenService extends Service {
             end(null);
             return START_NOT_STICKY;
         }
+        // (Android 14 wants the callback before a virtual display is made;
+        // each callback acts on its own projection only: the old one's
+        // onStop must not end the new one. Registered before the projection
+        // is published, so no stream can start without it: review 2, C3)
+        final MediaProjection mine = p;
+        p.registerCallback(new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                main.post(() -> endIf(mine, "system"));
+            }
+        }, main);
         // A new consent while one is held (the buddy reconnected): the old
         // stream and projection end first - its encoder, thread and reader
         // stopped, never left behind (buddy review 1, M12).
@@ -246,26 +261,11 @@ public final class ScreenService extends Service {
                 // (already stopped)
             }
         }
-        // (Android 14 wants the callback before a virtual display is made;
-        // each callback acts on its own projection only: the old one's
-        // onStop must not end the new one)
-        final MediaProjection mine = p;
-        p.registerCallback(new MediaProjection.Callback() {
-            @Override
-            public void onStop() {
-                main.post(() -> endIf(mine, "system"));
-            }
-        }, main);
-        // a consent nobody uses is given back after a minute
-        main.postDelayed(() -> {
-            boolean unused;
-            synchronized (ScreenService.this) {
-                unused = projection == mine && !used;
-            }
-            if (unused) {
-                end("consent_expired");
-            }
-        }, CONSENT_TTL_MS);
+        // a consent nobody uses is given back after a minute (decided and
+        // ended in one step: a stream that starts meanwhile is never ended
+        // by it - review 2, C1)
+        main.postDelayed(() -> endWhen((cur, st, used) -> cur == mine && !used, "consent_expired"),
+                CONSENT_TTL_MS);
         instance = this;
         L.i("screen capture allowed");
         announce("ready", null);
@@ -302,21 +302,33 @@ public final class ScreenService extends Service {
         }
     }
 
+    /** What must still hold when an end is carried out. */
+    interface Still {
+        boolean holds(MediaProjection projection, ScreenStreamer streamer, boolean used);
+    }
+
     /** Ends everything if {@code p} is still the projection held. */
     private void endIf(MediaProjection p, String reason) {
-        synchronized (this) {
-            if (projection != p) {
-                return;
-            }
-        }
-        end(reason);
+        endWhen((cur, st, used) -> cur == p, reason);
     }
 
     /** Everything stops: the stream, the projection, the service. */
     private void end(String reason) {
+        endWhen((p, st, used) -> true, reason);
+    }
+
+    /**
+     * Ends everything - only if {@code still} holds, decided under the same
+     * lock that takes the stream and projection away: nothing that started
+     * after the decision is ended by it (review 2, C1/C2).
+     */
+    private void endWhen(Still still, String reason) {
         ScreenStreamer st;
         MediaProjection p;
         synchronized (this) {
+            if (!still.holds(projection, streamer, used)) {
+                return;
+            }
             st = streamer;
             p = projection;
             streamer = null;
@@ -337,9 +349,11 @@ public final class ScreenService extends Service {
         if (instance == this) {
             instance = null;
         }
-        if (was && reason != null) {
-            L.i("screen capture ended (" + reason + ")");
-            announce("stopped", reason);
+        // (every end of something that ran is said: review 2, C4)
+        if (was) {
+            String why = reason != null ? reason : "service_stopped";
+            L.i("screen capture ended (" + why + ")");
+            announce("stopped", why);
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

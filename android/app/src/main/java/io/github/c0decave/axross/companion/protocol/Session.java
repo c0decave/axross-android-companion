@@ -201,7 +201,7 @@ public final class Session {
 
     /** {@code tokens}: the tokens the shell gave the service (hello looks the client's up). */
     /** The writer's clock (milliseconds); the tests set their own. */
-    static volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
+    static volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1_000_000L;
 
     public Session(Transport transport, int peerUid, Tokens tokens, Handler handler, Executor executor,
             ScheduledExecutorService timers, Log log) {
@@ -660,9 +660,9 @@ public final class Session {
                     return false;
                 }
                 if (wait) {
-                    long deadline = System.currentTimeMillis() + Protocol.SLOW_READER_MS;
+                    long deadline = System.nanoTime() / 1_000_000L + Protocol.SLOW_READER_MS;
                     while (!finished && queued > 0 && queued + size > SOFT_LIMIT) {
-                        long left = deadline - System.currentTimeMillis();
+                        long left = deadline - System.nanoTime() / 1_000_000L;
                         if (left <= 0) {
                             slow = true;
                             break;

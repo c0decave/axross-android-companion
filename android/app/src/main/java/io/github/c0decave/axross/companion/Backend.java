@@ -324,7 +324,7 @@ final class Backend implements Session.Handler {
         if ("clipboard.set".equals(method)) {
             // (rate-limited as input, on a budget of its own)
             long wait = clipboardLimits.computeIfAbsent(session.number,
-                    n -> new Remote.InputLimiter(System::currentTimeMillis, Remote.CLIPBOARD_PER_SECOND))
+                    n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime, Remote.CLIPBOARD_PER_SECOND))
                     .tryAcquire();
             if (wait > 0) {
                 throw new RequestException(ErrorCode.RATE_LIMITED, "too many clipboard requests",
@@ -340,7 +340,7 @@ final class Backend implements Session.Handler {
                     Json.obj("service", "accessibility"));
         }
         long wait = inputLimits.computeIfAbsent(session.number,
-                n -> new Remote.InputLimiter(System::currentTimeMillis)).tryAcquire();
+                n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime)).tryAcquire();
         if (wait > 0) {
             throw new RequestException(ErrorCode.RATE_LIMITED, "too many input requests",
                     Json.obj("retry_after_ms", wait));
@@ -376,7 +376,14 @@ final class Backend implements Session.Handler {
     private void setClipboard(String text) throws Exception {
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.atomic.AtomicBoolean ok = new java.util.concurrent.atomic.AtomicBoolean();
+        // (answered "could not be set" after the wait: then it is not set
+        // later either - review 2, C6)
+        java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (late.get()) {
+                done.countDown();
+                return;
+            }
             try {
                 android.content.ClipboardManager cm = service.getSystemService(android.content.ClipboardManager.class);
                 android.content.ClipData clip = android.content.ClipData.newPlainText("axross", text);
@@ -393,7 +400,10 @@ final class Backend implements Session.Handler {
                 done.countDown();
             }
         });
-        if (!done.await(2, java.util.concurrent.TimeUnit.SECONDS) || !ok.get()) {
+        if (!done.await(2, java.util.concurrent.TimeUnit.SECONDS)) {
+            late.set(true);
+        }
+        if (!ok.get()) {
             throw new RequestException(ErrorCode.INTERNAL, "the clipboard could not be set");
         }
     }

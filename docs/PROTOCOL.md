@@ -842,9 +842,10 @@ in the app, each part with a switch of its own:
 - `control` - "Let the computer tap, swipe and type";
 - `clipboard` - "Let the computer set the clipboard".
 
-No method, intent or extra can change a switch (the shell cannot write
-another app's preferences either); `hello` and `status` report them as
-`optins`. Turning one off stops what it allowed at once (the stream ends
+No method, intent or extra changes a switch; `hello` and `status` report
+them as `optins`. The switches are the phone user's consent, shown on the
+phone - not a boundary against the computer the phone is connected to: an
+ADB shell can open the app and tap them as a finger can (docs/SECURITY.md). Turning one off stops what it allowed at once (the stream ends
 with `screen.state` `stopped`, reason `opt_out`). On top of the switches
 come Android's own consents: its screen-capture dialog before **every**
 stream, and the accessibility service, which only the user can enable in
