@@ -2,8 +2,12 @@ package io.github.c0decave.axross.companion;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -12,6 +16,7 @@ import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -21,6 +26,7 @@ import android.view.Display;
 import android.view.Surface;
 import io.github.c0decave.axross.companion.protocol.Frame;
 import io.github.c0decave.axross.companion.protocol.Json;
+import io.github.c0decave.axross.companion.protocol.MediaAge;
 import io.github.c0decave.axross.companion.protocol.Remote;
 import io.github.c0decave.axross.companion.protocol.Session;
 import java.io.ByteArrayOutputStream;
@@ -36,10 +42,22 @@ import java.nio.ByteBuffer;
  * the encoder for one), so a slow client sees a lower frame rate, never a
  * growing delay. A rotation resizes the virtual display (Android 14 allows
  * one per consent: it is never made twice) and restarts the encoder.
+ *
+ * <p>Revision 5 (docs/PROTOCOL.md, section 13): the encoder is configured
+ * for low latency (each optional key guarded; a configure that fails with
+ * them is tried once more without them, and screen.format says
+ * "lowlatency": false), screen.adapt changes the bit rate live and restarts
+ * the encoder for a new size or frame rate, a frame the session's writer
+ * dropped as too old asks for a key frame, and the JPEG path reuses its
+ * bitmaps and its output buffer.
  */
 final class ScreenStreamer {
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final long STATS_MS = 2000;
+    /** A safety net only: key frames come on demand (a drop, screen.keyframe). */
+    private static final int I_FRAME_INTERVAL_S = 10;
+    /** A still screen repeats its last picture after this long (µs). */
+    private static final long REPEAT_AFTER_US = 250_000L;
 
     final Session session;
     private final Context context;
@@ -69,6 +87,30 @@ final class ScreenStreamer {
     private long sent;
     private long dropped;
     private long bytes;
+    /** Revision 5: what screen.adapt may change (the handler thread reads them). */
+    private final Object adaptLock = new Object();
+    private volatile int bitRate;
+    private volatile int maxSize;
+    private volatile int maxFps;
+    /** The encoder took the low-latency keys (screen.format's "lowlatency"). */
+    private boolean lowLatency;
+    /** The JPEG path's pictures and output, reused while the size stays. */
+    private Bitmap jpegFull;
+    private Bitmap jpegCrop;
+    private Canvas jpegCanvas;
+    private Paint jpegPaint;
+    private final Bytes jpegOut = new Bytes(64 * 1024);
+
+    /** A ByteArrayOutputStream whose buffer is read without a copy. */
+    private static final class Bytes extends ByteArrayOutputStream {
+        Bytes(int size) {
+            super(size);
+        }
+
+        byte[] buffer() {
+            return buf;
+        }
+    }
 
     ScreenStreamer(Context context, MediaProjection projection, Session session, Remote.ScreenStart params,
             long id, Runnable onFailure) {
@@ -79,6 +121,13 @@ final class ScreenStreamer {
         this.id = id;
         this.onFailure = onFailure;
         this.displays = context.getSystemService(DisplayManager.class);
+        this.bitRate = params.bitRate;
+        this.maxSize = params.maxSize;
+        this.maxFps = params.maxFps;
+    }
+
+    private boolean jpeg() {
+        return Remote.CODEC_JPEG.equals(params.codec);
     }
 
     /** The display's size now (in its current rotation), its rotation and dpi. */
@@ -95,8 +144,16 @@ final class ScreenStreamer {
         thread = new HandlerThread("axross-screen-" + id);
         thread.start();
         handler = new Handler(thread.getLooper());
+        // revision 5: a frame the writer dropped as too old - the next
+        // picture that goes is a key frame (its config before it)
+        session.onMediaDropped(verdict -> {
+            Handler h = handler;
+            if (h != null && !stopped) {
+                h.post(() -> writerDropped(verdict));
+            }
+        });
         int[] d = display();
-        int[] size = Remote.streamSize(d[0], d[1], params.maxSize);
+        int[] size = Remote.streamSize(d[0], d[1], maxSize);
         width = size[0];
         height = size[1];
         rotation = d[2];
@@ -117,7 +174,7 @@ final class ScreenStreamer {
             @Override
             public void onDisplayChanged(int displayId) {
                 if (displayId == Display.DEFAULT_DISPLAY) {
-                    rotated();
+                    follow(false);
                 }
             }
         };
@@ -127,53 +184,141 @@ final class ScreenStreamer {
 
     /** The encoder's input surface, or the ImageReader's, at the current size. */
     private Surface newSurface() throws IOException {
-        if (Remote.CODEC_JPEG.equals(params.codec)) {
+        if (jpeg()) {
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
             reader.setOnImageAvailableListener(this::onImage, handler);
+            lowLatency = false;
             return reader.getSurface();
         }
-        MediaFormat f = MediaFormat.createVideoFormat(MIME, width, height);
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, params.bitRate);
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, params.maxFps);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        // (a still screen still gives frames: the client is never left waiting)
-        f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L);
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, params.maxFps);
+        MediaCodec c;
+        boolean low = true;
+        try {
+            c = encoder(true);
+        } catch (IOException | RuntimeException e) {
+            // (revision 5: an encoder that refuses one of the optional keys
+            // gets the plain configuration, as before)
+            L.w("the low-latency encoder settings were refused; trying without them", e);
+            low = false;
+            c = encoder(false);
         }
-        codec = MediaCodec.createEncoderByType(MIME);
-        codec.setCallback(new MediaCodec.Callback() {
-            @Override
-            public void onInputBufferAvailable(MediaCodec c, int index) {
-                // (input comes through the surface)
-            }
-
-            @Override
-            public void onOutputBufferAvailable(MediaCodec c, int index, MediaCodec.BufferInfo info) {
-                onOutput(c, index, info);
-            }
-
-            @Override
-            public void onError(MediaCodec c, MediaCodec.CodecException e) {
-                L.w("screen encoder error", e);
-                fail();
-            }
-
-            @Override
-            public void onOutputFormatChanged(MediaCodec c, MediaFormat format) {
-            }
-        }, handler);
-        codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        Surface s = codec.createInputSurface();
-        codec.start();
+        Surface s;
+        try {
+            s = c.createInputSurface();
+            codec = c;
+            c.start();
+        } catch (RuntimeException e) {
+            codec = null;
+            c.release();
+            throw e;
+        }
+        lowLatency = low;
         needKey = true;
         configSent = false;
         config = null;
         return s;
     }
 
+    /** A configured encoder (released again when that fails). */
+    private MediaCodec encoder(boolean optional) throws IOException {
+        MediaCodec c = MediaCodec.createEncoderByType(MIME);
+        try {
+            MediaCodecInfo.CodecCapabilities caps = null;
+            try {
+                caps = c.getCodecInfo().getCapabilitiesForType(MIME);
+            } catch (RuntimeException e) {
+                // (features unknown: none claimed)
+            }
+            c.setCallback(new MediaCodec.Callback() {
+                @Override
+                public void onInputBufferAvailable(MediaCodec mc, int index) {
+                    // (input comes through the surface)
+                }
+
+                @Override
+                public void onOutputBufferAvailable(MediaCodec mc, int index, MediaCodec.BufferInfo info) {
+                    onOutput(mc, index, info);
+                }
+
+                @Override
+                public void onError(MediaCodec mc, MediaCodec.CodecException e) {
+                    L.w("screen encoder error", e);
+                    if (mc == codec) {
+                        fail();
+                    }
+                }
+
+                @Override
+                public void onOutputFormatChanged(MediaCodec mc, MediaFormat format) {
+                }
+            }, handler);
+            c.configure(format(caps, optional), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            return c;
+        } catch (RuntimeException e) {
+            c.release();
+            throw e;
+        }
+    }
+
+    private static boolean supports(MediaCodecInfo.CodecCapabilities caps, String feature) {
+        try {
+            return caps != null && caps.isFeatureSupported(feature);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The encoder's format. {@code optional}: with the low-latency keys of
+     * revision 5, each only where the platform (and the encoder) has it.
+     */
+    private MediaFormat format(MediaCodecInfo.CodecCapabilities caps, boolean optional) {
+        int fps = maxFps;
+        MediaFormat f = MediaFormat.createVideoFormat(MIME, width, height);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_S);
+        // (a still screen still gives frames: the client is never left waiting)
+        f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_AFTER_US);
+        if (Build.VERSION.SDK_INT >= 29) {
+            f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps);
+        }
+        if (!optional) {
+            return f;
+        }
+        f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+        if (Build.VERSION.SDK_INT >= 23) {
+            // (0: realtime)
+            f.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            f.setInteger(MediaFormat.KEY_LATENCY, 1);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+        }
+        if (Build.VERSION.SDK_INT >= 30
+                && supports(caps, MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) {
+            f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        }
+        if (Build.VERSION.SDK_INT >= 24
+                && supports(caps, MediaCodecInfo.CodecCapabilities.FEATURE_IntraRefresh)) {
+            // (one second's frames: a lost picture heals within a second)
+            f.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, fps);
+        }
+        return f;
+    }
+
     private void releaseSurface() {
+        if (jpegFull != null) {
+            jpegFull.recycle();
+            jpegFull = null;
+        }
+        if (jpegCrop != null) {
+            jpegCrop.recycle();
+            jpegCrop = null;
+            jpegCanvas = null;
+        }
         if (codec != null) {
             try {
                 codec.stop();
@@ -195,17 +340,22 @@ final class ScreenStreamer {
 
     private void sendFormat() {
         session.event("screen.format", Json.obj("stream", id, "codec", params.codec,
-                "width", (long) width, "height", (long) height, "rotation", (long) (rotation * 90)));
+                "width", (long) width, "height", (long) height, "rotation", (long) (rotation * 90),
+                "lowlatency", lowLatency));
     }
 
-    /** The display turned (or changed its size): the stream follows. */
-    private void rotated() {
+    /**
+     * The display turned (or changed its size): the stream follows.
+     * {@code force}: a new encoder (or reader) also at the same size
+     * (screen.adapt's max_size or max_fps).
+     */
+    private void follow(boolean force) {
         if (stopped) {
             return;
         }
         int[] d = display();
-        int[] size = Remote.streamSize(d[0], d[1], params.maxSize);
-        if (size[0] == width && size[1] == height && d[2] == rotation) {
+        int[] size = Remote.streamSize(d[0], d[1], maxSize);
+        if (!force && size[0] == width && size[1] == height && d[2] == rotation) {
             return;
         }
         width = size[0];
@@ -221,12 +371,17 @@ final class ScreenStreamer {
             surface = newSurface();
         } catch (IOException | RuntimeException e) {
             L.w("the stream could not follow the rotation", e);
+            release(oldCodec, oldReader, old);
             fail();
             return;
         }
         sendFormat();
         virtualDisplay.resize(width, height, densityDpi);
         virtualDisplay.setSurface(surface);
+        release(oldCodec, oldReader, old);
+    }
+
+    private static void release(MediaCodec oldCodec, ImageReader oldReader, Surface old) {
         if (oldCodec != null) {
             try {
                 oldCodec.stop();
@@ -240,6 +395,66 @@ final class ScreenStreamer {
         }
         if (old != null) {
             old.release();
+        }
+    }
+
+    /**
+     * Revision 5: screen.adapt. The bit rate is applied live
+     * (PARAMETER_KEY_VIDEO_BITRATE); a new max_size or max_fps restarts the
+     * encoder (screen.format, then config and a key frame). A JPEG stream
+     * takes max_size and max_fps and ignores bit_rate.
+     *
+     * @return the values now in force {bit_rate, max_size, max_fps}
+     */
+    int[] adapt(Remote.Adapt a) {
+        final boolean newBitRate;
+        final boolean restart;
+        final int[] v;
+        synchronized (adaptLock) {
+            boolean h264 = !jpeg();
+            v = a.applyTo(bitRate, maxSize, maxFps);
+            if (!h264) {
+                v[0] = bitRate;
+            }
+            newBitRate = v[0] != bitRate;
+            restart = v[1] != maxSize || (h264 && v[2] != maxFps);
+            bitRate = v[0];
+            maxSize = v[1];
+            maxFps = v[2];
+        }
+        Handler h = handler;
+        if (h != null && (newBitRate || restart)) {
+            h.post(() -> {
+                if (stopped) {
+                    return;
+                }
+                if (restart) {
+                    // (the new encoder takes the new bit rate too)
+                    follow(true);
+                } else if (codec != null) {
+                    Bundle b = new Bundle();
+                    b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitRate);
+                    try {
+                        codec.setParameters(b);
+                    } catch (RuntimeException e) {
+                        L.w("the bit rate could not be changed", e);
+                    }
+                }
+            });
+        }
+        return v;
+    }
+
+    /** Revision 5: the session's writer dropped a frame (the handler's thread). */
+    private void writerDropped(int verdict) {
+        if (stopped) {
+            return;
+        }
+        dropped++;
+        if (verdict == MediaAge.DROP_AGED && !jpeg()) {
+            needKey = true;
+            configSent = false;
+            requestKeyFrame();
         }
     }
 
@@ -308,7 +523,7 @@ final class ScreenStreamer {
                 return;
             }
             long now = SystemClock.uptimeMillis();
-            if (now - lastJpegMs < 1000L / params.maxFps) {
+            if (now - lastJpegMs < 1000L / maxFps) {
                 return;
             }
             lastJpegMs = now;
@@ -317,16 +532,35 @@ final class ScreenStreamer {
             int rowStride = plane.getRowStride();
             int w = img.getWidth();
             int h = img.getHeight();
-            Bitmap full = Bitmap.createBitmap(rowStride / pixelStride, h, Bitmap.Config.ARGB_8888);
-            full.copyPixelsFromBuffer(plane.getBuffer());
-            Bitmap bmp = full.getWidth() == w ? full : Bitmap.createBitmap(full, 0, 0, w, h);
-            ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
-            bmp.compress(Bitmap.CompressFormat.JPEG, params.quality, out);
-            if (bmp != full) {
-                bmp.recycle();
+            int fullWidth = rowStride / pixelStride;
+            // (revision 5: the bitmaps and the buffer are kept while the size stays)
+            if (jpegFull == null || jpegFull.getWidth() != fullWidth || jpegFull.getHeight() != h) {
+                if (jpegFull != null) {
+                    jpegFull.recycle();
+                }
+                jpegFull = Bitmap.createBitmap(fullWidth, h, Bitmap.Config.ARGB_8888);
             }
-            full.recycle();
-            send(Remote.TYPE_JPEG, Remote.FLAG_KEY, img.getTimestamp() / 1000, out.toByteArray());
+            jpegFull.copyPixelsFromBuffer(plane.getBuffer());
+            Bitmap bmp = jpegFull;
+            if (fullWidth != w) {
+                // (the row padding cut off by drawing into a bitmap of the picture's width)
+                if (jpegCrop == null || jpegCrop.getWidth() != w || jpegCrop.getHeight() != h) {
+                    if (jpegCrop != null) {
+                        jpegCrop.recycle();
+                    }
+                    jpegCrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                    jpegCanvas = new Canvas(jpegCrop);
+                }
+                if (jpegPaint == null) {
+                    jpegPaint = new Paint();
+                    jpegPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+                }
+                jpegCanvas.drawBitmap(jpegFull, 0, 0, jpegPaint);
+                bmp = jpegCrop;
+            }
+            jpegOut.reset();
+            bmp.compress(Bitmap.CompressFormat.JPEG, params.quality, jpegOut);
+            send(Remote.TYPE_JPEG, Remote.FLAG_KEY, img.getTimestamp() / 1000, jpegOut.buffer(), jpegOut.size());
         } catch (RuntimeException e) {
             L.w("a screen picture could not be encoded", e);
         } finally {
@@ -336,14 +570,18 @@ final class ScreenStreamer {
 
     /** A MEDIA frame to the session; false when dropped (queue full or closed). */
     private boolean send(int type, int flags, long ptsUs, byte[] data) {
+        return send(type, flags, ptsUs, data, data.length);
+    }
+
+    private boolean send(int type, int flags, long ptsUs, byte[] data, int count) {
         if (!session.isOpen()) {
             fail();
             return false;
         }
-        byte[] frame = Frame.media(id, type, flags, Math.max(0, ptsUs), data, 0, data.length);
+        byte[] frame = Frame.media(id, type, flags, Math.max(0, ptsUs), data, 0, count);
         if (session.media(frame)) {
             sent++;
-            bytes += data.length;
+            bytes += count;
             return true;
         }
         dropped++;

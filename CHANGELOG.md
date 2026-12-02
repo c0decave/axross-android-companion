@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Protocol 2, revision 5: a faster screen for axross-android-buddy
+(docs/PROTOCOL.md, section 13). Additions a client of revision 4 can
+ignore; `protocol` stays 2; no new permission, no new switch.
+
+- The H.264 encoder is configured for low latency on every stream:
+  realtime priority, `KEY_LATENCY` 1, `KEY_LOW_LATENCY` where the encoder
+  has the feature, no B frames, intra refresh over one second where
+  supported, key frames on demand (the interval a 10 s safety net). A
+  configure that fails with these keys is tried once more without them;
+  `screen.format` says `"lowlatency"`. Capability `screen.lowlatency`.
+- `screen.adapt`: the running stream's bit rate live, its size and frame
+  rate by a restart of the encoder (4 calls a second). Capability
+  `screen.adapt`.
+- `screen.clock`: the phone's clock of the pictures' `pts_us`, for the
+  client's latency measurement. Capability `screen.clock`.
+- MEDIA frames that waited more than 200 ms for the writer are dropped,
+  then deltas until a key frame. Capability `screen.maxage`.
+- `input.touch`: a touch stroke as it happens (down, move, up, cancel),
+  played as continued accessibility gestures, answered at once, 240
+  events a second (Android 8.0+). Capability `input.touch`.
+- The JPEG path reuses its bitmaps and output buffer.
+
 ## 0.2.0 (2026-12-02)
 
 Protocol 2, revision 3: the screen and input for axross-android-buddy

@@ -63,7 +63,9 @@ public final class Session {
          * A request has been parsed and is about to be queued for
          * {@link #handle} (on the reader thread, in the order the requests
          * came: what is noted here is there for every later request). Must
-         * be quick.
+         * be quick. It may answer the call itself (revision 5: input.touch
+         * and screen.clock, whose order or timing matters); an answered call
+         * is not queued for {@link #handle}.
          */
         default void arrived(Session session, Call call) {
         }
@@ -452,6 +454,10 @@ public final class Session {
         } catch (RuntimeException e) {
             log.warn("session " + number + ": " + method + ": arrived failed: " + e.getClass().getSimpleName());
         }
+        if (call.answered()) {
+            // (answered on arrival: revision 5's input.touch, screen.clock)
+            return;
+        }
         try {
             executor.execute(new Runnable() {
                 @Override
@@ -632,6 +638,19 @@ public final class Session {
     }
 
     /**
+     * Revision 5: told (on the writer's thread) of every MEDIA frame the
+     * writer dropped - {@link MediaAge#DROP_AGED} (it waited longer than
+     * {@link Remote#MAX_MEDIA_AGE_MS}: the stream asks for a key frame and
+     * drops H.264 deltas until it comes) or {@link MediaAge#DROP_UNTIL_KEY}.
+     * Null: nobody listens. Must be quick.
+     */
+    public void onMediaDropped(java.util.function.IntConsumer listener) {
+        mediaDropped = listener;
+    }
+
+    private volatile java.util.function.IntConsumer mediaDropped;
+
+    /**
      * Ends the session. {@code reason}: sent as session.closing first when
      * {@code notify} (null: no event).
      */
@@ -685,6 +704,8 @@ public final class Session {
 
         private int mediaQueued;
         private long mediaBytes;
+        /** Revision 5: the age limit (the writer's thread only, under this lock). */
+        private final MediaAge mediaAge = new MediaAge(Remote.MAX_MEDIA_AGE_MS);
 
         boolean putMedia(byte[] frame) {
             boolean slow = false;
@@ -704,7 +725,7 @@ public final class Session {
                         // not from when the writer fell idle)
                         lastProgress = clock.getAsLong();
                     }
-                    queue.addLast(new MediaGroup(frame));
+                    queue.addLast(new MediaGroup(frame, clock.getAsLong()));
                     queued += frame.length;
                     mediaQueued++;
                     mediaBytes += frame.length;
@@ -781,6 +802,7 @@ public final class Session {
             try {
                 while (true) {
                     List<byte[]> group;
+                    int verdict = MediaAge.SEND;
                     synchronized (this) {
                         while (queue.isEmpty() && !finished) {
                             lastProgress = clock.getAsLong();
@@ -790,6 +812,31 @@ public final class Session {
                             break;
                         }
                         group = queue.peekFirst();
+                        if (group instanceof MediaGroup) {
+                            // revision 5: too old, or a delta after such a
+                            // drop - dropped here, never written late
+                            MediaGroup m = (MediaGroup) group;
+                            verdict = mediaAge.take(m.queuedAtMs, m.key, clock.getAsLong());
+                            if (verdict != MediaAge.SEND) {
+                                queue.pollFirst();
+                                long size = m.get(0).length;
+                                queued -= size;
+                                mediaQueued--;
+                                mediaBytes -= size;
+                                notifyAll();
+                            }
+                        }
+                    }
+                    if (verdict != MediaAge.SEND) {
+                        java.util.function.IntConsumer l = mediaDropped;
+                        if (l != null) {
+                            try {
+                                l.accept(verdict);
+                            } catch (RuntimeException e) {
+                                log.warn("session " + number + ": media drop listener failed");
+                            }
+                        }
+                        continue;
                     }
                     long size = 0;
                     for (byte[] f : group) {
@@ -828,10 +875,16 @@ public final class Session {
     /** A MEDIA frame in the outbox (counted apart: they may be dropped). */
     private static final class MediaGroup extends ArrayList<byte[]> {
         private static final long serialVersionUID = 1L;
+        /** When it was queued ({@link #clock}): the age limit (revision 5). */
+        final long queuedAtMs;
+        /** Its flags' KEY bit (the frame: u32 length, kind, u32 stream, type, flags). */
+        final boolean key;
 
-        MediaGroup(byte[] frame) {
+        MediaGroup(byte[] frame, long queuedAtMs) {
             super(1);
             add(frame);
+            this.queuedAtMs = queuedAtMs;
+            this.key = frame.length > 10 && (frame[10] & Remote.FLAG_KEY) != 0;
         }
     }
 

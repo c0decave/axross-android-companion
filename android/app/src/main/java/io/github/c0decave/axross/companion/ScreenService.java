@@ -126,6 +126,25 @@ public final class ScreenService extends Service {
         return true;
     }
 
+    /**
+     * Revision 5: screen.adapt from {@code session}, for its own stream
+     * (as screen.stop): no stream runs - bad_request (field "stream");
+     * another session's - busy.
+     *
+     * @return the values now in force {bit_rate, max_size, max_fps}
+     */
+    static int[] adapt(Session session, Remote.Adapt a) throws RequestException {
+        ScreenService s = instance;
+        ScreenStreamer st = s == null ? null : s.current();
+        if (st == null) {
+            throw RequestException.bad("stream", "no stream runs");
+        }
+        if (st.session != session) {
+            throw new RequestException(ErrorCode.BUSY, "the stream running is another session's");
+        }
+        return st.adapt(a);
+    }
+
     /** The streamer's own error: ends the stream only if it is still the one. */
     private void streamerFailed(ScreenStreamer st) {
         main.post(() -> endWhen((p, cur, used) -> cur == st, "encoder"));

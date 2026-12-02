@@ -37,6 +37,9 @@ final class Backend implements Session.Handler {
     /** Revision 3: each session's input rate limit. */
     private final ConcurrentHashMap<Long, Remote.InputLimiter> inputLimits = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Remote.InputLimiter> clipboardLimits = new ConcurrentHashMap<>();
+    /** Revision 5: input.touch's budget and screen.adapt's, each session's own. */
+    private final ConcurrentHashMap<Long, Remote.InputLimiter> touchLimits = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Remote.InputLimiter> adaptLimits = new ConcurrentHashMap<>();
 
     Backend(CompanionService service) {
         this.service = service;
@@ -126,7 +129,7 @@ final class Backend implements Session.Handler {
                 "package", service.getPackageName(),
                 "android", Json.obj("sdk_int", (long) Build.VERSION.SDK_INT, "release", Build.VERSION.RELEASE,
                         "manufacturer", Build.MANUFACTURER, "model", Build.MODEL),
-                "capabilities", new ArrayList<Object>(Protocol.CAPABILITIES),
+                "capabilities", capabilities(),
                 "limits", Protocol.limits(),
                 "default_sms_app", Perms.isDefaultSmsApp(service),
                 "permissions", Perms.state(service),
@@ -136,7 +139,18 @@ final class Backend implements Session.Handler {
                 "display", display());
     }
 
-    /** The default display's size (in its current rotation), density, rotation. */
+    /**
+     * hello's capabilities: what works on this phone (revision 5:
+     * input.touch needs continued gestures, Android 8.0).
+     */
+    private static List<Object> capabilities() {
+        List<Object> caps = new ArrayList<Object>(Protocol.CAPABILITIES);
+        if (Build.VERSION.SDK_INT < 26) {
+            caps.remove("input.touch");
+        }
+        return caps;
+    }
+
     /** The default display's size now (its rotation); {0, 0} when unknown. */
     private int[] displaySize() {
         DisplayManager dm = service.getSystemService(DisplayManager.class);
@@ -168,7 +182,72 @@ final class Backend implements Session.Handler {
     public void arrived(Session session, Session.Call call) {
         if ("sms.send".equals(call.method)) {
             sender.arrived(call, (Requests.SmsSend) call.value);
+        } else if ("input.touch".equals(call.method) || "screen.clock".equals(call.method)) {
+            answerOnArrival(session, call);
         }
+    }
+
+    /**
+     * Revision 5: input.touch and screen.clock are answered on the reader
+     * thread, as they come - a stroke's events keep their order (the
+     * workers could swap them), the clock is read with the least delay.
+     */
+    private void answerOnArrival(Session session, Session.Call call) {
+        try {
+            if ("screen.clock".equals(call.method)) {
+                if (!OptIns.on(service, OptIns.SCREEN)) {
+                    throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
+                            Json.obj("optin", OptIns.SCREEN));
+                }
+                call.ok(Json.obj("now_us", System.nanoTime() / 1000L));
+                return;
+            }
+            touch(session, call);
+            call.ok(Json.obj());
+        } catch (RequestException e) {
+            call.fail(e);
+        } catch (RuntimeException e) {
+            L.w(call.method + " failed", e);
+            call.fail(new RequestException(ErrorCode.INTERNAL, "internal error"));
+        }
+    }
+
+    /**
+     * input.touch: checked as every input.* (the switch, the service, a
+     * rate limit of its own, not_after_ms, the point inside the display),
+     * then handed to the stroke; answered at once, not when Android has
+     * played it.
+     */
+    private void touch(Session session, Session.Call call) throws RequestException {
+        if (!OptIns.on(service, OptIns.CONTROL)) {
+            throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
+                    Json.obj("optin", OptIns.CONTROL));
+        }
+        if (Build.VERSION.SDK_INT < 26) {
+            throw new RequestException(ErrorCode.NOT_IMPLEMENTED, "needs Android 8.0");
+        }
+        ControlService control = ControlService.get();
+        if (control == null) {
+            throw new RequestException(ErrorCode.SERVICE_DISABLED, "the accessibility service is not enabled",
+                    Json.obj("service", "accessibility"));
+        }
+        long wait = touchLimits.computeIfAbsent(session.number,
+                n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime, Remote.TOUCHES_PER_SECOND))
+                .tryAcquire();
+        if (wait > 0) {
+            throw new RequestException(ErrorCode.RATE_LIMITED, "too many touch events",
+                    Json.obj("retry_after_ms", wait));
+        }
+        // (the session's own check of not_after_ms runs only for queued calls)
+        if (call.expired()) {
+            throw new RequestException(ErrorCode.EXPIRED, "the input came too late: not done");
+        }
+        Remote.Touch t = (Remote.Touch) call.value;
+        if (!"cancel".equals(t.action)) {
+            int[] wh = displaySize();
+            Remote.checkInside(t.point, wh[0], wh[1], "point");
+        }
+        control.touch(session.number, t);
     }
 
     /** The notification names the client once it has proved itself. */
@@ -181,6 +260,12 @@ final class Backend implements Session.Handler {
     public void closed(Session session) {
         ScreenService.sessionClosed(session);
         inputLimits.remove(session.number);
+        touchLimits.remove(session.number);
+        adaptLimits.remove(session.number);
+        ControlService control = ControlService.get();
+        if (control != null) {
+            control.touchClosed(session.number);
+        }
         keepAwake(session, false);
         clipboardLimits.remove(session.number);
         exporter.closed(session);
@@ -506,6 +591,23 @@ final class Backend implements Session.Handler {
                 ScreenService.keyFrame();
                 call.ok(Json.obj());
                 return;
+            case "screen.adapt": {
+                // revision 5: the running stream's own session, 4 a second
+                long wait = adaptLimits.computeIfAbsent(session.number,
+                        n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime,
+                                Remote.ADAPTS_PER_SECOND)).tryAcquire();
+                if (wait > 0) {
+                    throw new RequestException(ErrorCode.RATE_LIMITED, "too many screen.adapt requests",
+                            Json.obj("retry_after_ms", wait));
+                }
+                int[] v = ScreenService.adapt(session, (Remote.Adapt) call.value);
+                call.ok(Json.obj("bit_rate", (long) v[0], "max_size", (long) v[1], "max_fps", (long) v[2]));
+                return;
+            }
+            case "screen.clock":
+            case "input.touch":
+                // (answered on arrival: never queued)
+                throw new RequestException(ErrorCode.INTERNAL, "not answered on arrival");
             default:
                 break;
         }

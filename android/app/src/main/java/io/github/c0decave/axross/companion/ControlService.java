@@ -9,11 +9,15 @@ import android.content.Intent;
 import android.graphics.Path;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import io.github.c0decave.axross.companion.protocol.ErrorCode;
 import io.github.c0decave.axross.companion.protocol.Remote;
 import io.github.c0decave.axross.companion.protocol.RequestException;
+import io.github.c0decave.axross.companion.protocol.TouchStroke;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -156,6 +160,111 @@ public final class ControlService extends AccessibilityService {
         }, null);
         if (!dispatched || !done.await(duration + 3000, TimeUnit.MILLISECONDS) || !ok.get()) {
             throw new RequestException(ErrorCode.GESTURE_FAILED, "Android did not play the gesture");
+        }
+    }
+
+    // -- revision 5: input.touch, a stroke played in continued segments ----------------
+
+    /** The one stroke (Android plays one gesture at a time), under {@link #touchLock}. */
+    private final TouchStroke stroke = new TouchStroke();
+    private final Object touchLock = new Object();
+    /** The segment played last: the next one continues it. */
+    private GestureDescription.StrokeDescription lastSegment;
+    private long lastSegmentStroke = -1;
+    private boolean idleCheckPosted;
+    private final Handler touchHandler = new Handler(Looper.getMainLooper());
+    private final Runnable idleCheck = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (touchLock) {
+                idleCheckPosted = false;
+                play(stroke.idle(SystemClock.uptimeMillis()));
+                scheduleIdleCheck();
+            }
+        }
+    };
+
+    /**
+     * One input.touch event (in display pixels, checked): handed to the
+     * stroke and dispatched when nothing else of it is being played;
+     * returns at once.
+     */
+    void touch(long session, Remote.Touch t) throws RequestException {
+        checkAllowed();
+        synchronized (touchLock) {
+            play(stroke.event(session, t.action, t.point.x, t.point.y, SystemClock.uptimeMillis()));
+            scheduleIdleCheck();
+        }
+    }
+
+    /** The session closed: its stroke ends where it is. */
+    void touchClosed(long session) {
+        synchronized (touchLock) {
+            play(stroke.closed(session, SystemClock.uptimeMillis()));
+        }
+    }
+
+    /** (under touchLock) while a stroke goes on, a check for its idle end */
+    private void scheduleIdleCheck() {
+        if (stroke.active() && !idleCheckPosted) {
+            idleCheckPosted = true;
+            touchHandler.postDelayed(idleCheck, 500);
+        }
+    }
+
+    /** (under touchLock) dispatches {@code s}, and what follows when Android refuses it */
+    private void play(TouchStroke.Segment s) {
+        while (s != null) {
+            final long no = s.stroke;
+            boolean dispatched = false;
+            try {
+                Path path = new Path();
+                path.moveTo(s.fromX, s.fromY);
+                if (s.toX != s.fromX || s.toY != s.fromY) {
+                    path.lineTo(s.toX, s.toY);
+                }
+                GestureDescription.StrokeDescription d = null;
+                if (s.first) {
+                    d = new GestureDescription.StrokeDescription(path, 0, s.durationMs, s.willContinue);
+                } else if (lastSegment != null && lastSegmentStroke == no) {
+                    d = lastSegment.continueStroke(path, 0, s.durationMs, s.willContinue);
+                }
+                if (d == null) {
+                    // (nothing to continue: the stroke is lost, never restarted elsewhere)
+                    s = stroke.done(no, false);
+                    continue;
+                }
+                lastSegment = s.willContinue ? d : null;
+                lastSegmentStroke = no;
+                GestureDescription g = new GestureDescription.Builder().addStroke(d).build();
+                dispatched = dispatchGesture(g, new GestureResultCallback() {
+                    @Override
+                    public void onCompleted(GestureDescription gd) {
+                        segmentDone(no, true);
+                    }
+
+                    @Override
+                    public void onCancelled(GestureDescription gd) {
+                        segmentDone(no, false);
+                    }
+                }, touchHandler);
+            } catch (RuntimeException e) {
+                L.w("a touch segment could not be dispatched", e);
+            }
+            if (dispatched) {
+                return;
+            }
+            lastSegment = null;
+            s = stroke.done(no, false);
+        }
+    }
+
+    private void segmentDone(long no, boolean completed) {
+        synchronized (touchLock) {
+            if (!completed && no == lastSegmentStroke) {
+                lastSegment = null;
+            }
+            play(stroke.done(no, completed));
         }
     }
 

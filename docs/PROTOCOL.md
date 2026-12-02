@@ -23,7 +23,7 @@ things: the service is given a token by the shell and both sides prove in
 the handshake that they hold it (sections 4 and 9); `sms.send` takes a
 `client_ref`, and a send asked for again with the same `client_ref` is not
 sent again (section 7); `sms.status` can look a send up by its
-`client_ref`. A companion speaks one version only: 0.1.1 to 0.2.0 speak 2.
+`client_ref`. A companion speaks one version only: 0.1.1 to 0.3.0 speak 2.
 
 Revision 1 of version 2 (companion 0.1.2) adds what a client of revision 0
 can ignore (section 10): the companion keeps its sends on disk, so that
@@ -45,7 +45,13 @@ the **screen stream** (a new frame kind, MEDIA, sent only on a session that
 asks for it) and **input** (taps, swipes, global actions, text) through an
 accessibility service - each behind a switch on the phone that only the
 phone's user can turn on, and with a notification while it is on
-(section 11).
+(section 11). Revision 4 (also 0.2.0) adds messenger apps (section 12).
+
+Revision 5 (companion 0.3.0) adds what a client of revision 4 can ignore:
+a faster screen stream - a low-latency encoder, `screen.adapt` (bit rate
+live, size and frame rate by a restart), `screen.clock` (the clock of the
+pictures' times), an age limit for MEDIA frames - and `input.touch`, a
+touch stroke as it happens (section 13).
 
 ## 1. Transport
 
@@ -862,6 +868,18 @@ switch `keep_awake`; from buddy review 5, `input.check` with the method
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
+**Revision 5 (companion 0.3.0)**, within version 2: a faster screen and
+touch strokes (section 13) - `hello` and `status` say `"revision": 5`;
+the methods `screen.adapt`, `screen.clock` and `input.touch`;
+`screen.format`'s `lowlatency`; the H.264 encoder configured for low
+latency (every stream); MEDIA frames older than 200 ms dropped by the
+writer; the JPEG path's bitmaps reused; the capabilities
+`screen.lowlatency`, `screen.adapt`, `screen.clock`, `screen.maxage` and
+`input.touch` (the last only on Android 8.0+). A client of revision 4
+sees only fields and capabilities it ignores; a client checks each
+capability before it uses one, and with a revision-4 companion keeps to
+JPEG or plain H.264 and gestures.
+
 ## 11. Screen and input (revision 3)
 
 ### Opt-ins
@@ -1153,3 +1171,99 @@ gone) or after 10 minutes without a renewal, and at once when the switch
 goes off. No system setting is changed. Without notification access:
 `service_disabled` (`"service": "notifications"`); a key no longer kept:
 `not_found`.
+
+## 13. A faster screen and touch strokes (revision 5)
+
+Each part has a capability in `hello` (listed only when it works on the
+phone); a client checks it before use. The switches and consents of
+section 11 hold unchanged: `screen.*` needs `screen`, `input.touch`
+needs `control` and the accessibility service.
+
+### The encoder (`screen.lowlatency`)
+
+Every H.264 stream's encoder (MediaCodec, `video/avc`) is configured for
+low latency: `KEY_PRIORITY` 0 (realtime, Android 6+), `KEY_LATENCY` 1
+(Android 8+), `KEY_LOW_LATENCY` 1 (Android 11+, only where the encoder
+has `FEATURE_LowLatency`), `KEY_MAX_B_FRAMES` 0 (Android 10+), the bit
+rate mode VBR, the profile the encoder's default. Where the encoder has
+`FEATURE_IntraRefresh` (Android 7+) it refreshes intra over one second's
+frames (`KEY_INTRA_REFRESH_PERIOD` = `max_fps`); key frames otherwise come
+on demand (`screen.keyframe`, after a drop) and `KEY_I_FRAME_INTERVAL` is
+10 s, a safety net. A configure that fails with these optional keys is
+tried once more without them; `screen.format` gains `"lowlatency"`
+(boolean): `true` when the stream's encoder took them, `false` when it
+needed the plain configuration (and for JPEG). `screen.lowlatency` is
+informational.
+
+### `screen.adapt` (`screen.adapt`)
+
+`screen.adapt` `{[bit_rate: 250000..32000000], [max_size: 0 or
+320..4096], [max_fps: 1..60]}` → `{"bit_rate", "max_size", "max_fps"}`:
+the values now in force. It changes the asking session's own running
+stream (as `screen.stop`): with no stream running the answer is
+`bad_request` with field `stream`, with another session's stream `busy`.
+`bit_rate` is applied live (`PARAMETER_KEY_VIDEO_BITRATE`); a changed
+`max_size` or `max_fps` restarts the encoder at the new size, as a
+rotation does: a `screen.format` event, then a config frame and a key
+frame. A JPEG stream takes `max_size` and `max_fps` and ignores `bit_rate`
+(it answers the one it has). At most 4 calls a second per session
+(`rate_limited`, `retry_after_ms`). Values left out stay as they are.
+
+### `screen.clock` (`screen.clock`)
+
+`screen.clock` `{}` → `{"now_us": <integer>}`: the phone's
+`System.nanoTime() / 1000` when the request is answered (it is answered
+as it is read, before requests queued for the workers). MEDIA `pts_us` is
+on this clock - for H.264 the encoder's surface timestamps, for JPEG
+`Image.getTimestamp() / 1000` - so a client estimates the offset
+NTP-style (the answer's `now_us` against the middle of its own send and
+receive times; the round trip with the smallest delay wins) and so
+measures how long a picture took from the encoder to its display.
+
+### The age limit (`screen.maxage`)
+
+On top of section 11's backpressure (6 frames, 8 MiB): a MEDIA frame that
+waited longer than **200 ms** in the session's queue is dropped by the
+writer instead of sent; the stream then asks the encoder for a key frame
+and every H.264 frame that is not a key frame is dropped until one went
+(its config frame again before it), as after a drop for a full queue. A
+client never gets a picture that is older than that when the companion
+writes it. Informational.
+
+### The JPEG path
+
+The JPEG path keeps its bitmaps and its output buffer between pictures
+of the same size (nothing a client sees changes).
+
+### `input.touch` (`input.touch`, Android 8.0+)
+
+`input.touch` `{action: "down"|"move"|"up"|"cancel", point: [x, y],
+[not_after_ms]}` → `{}` - answered **at once**, as it is read (in the
+order the events came), not when Android has played the stroke.
+Coordinates as for `input.tap` (display pixels of the current rotation,
+inside the display; `cancel`'s point is not looked at). Played through the
+accessibility service as continued strokes
+(`GestureDescription.StrokeDescription(path, 0, duration, willContinue)`
+and `continueStroke`):
+
+- `down` starts a stroke that continues (a `down` while a stroke goes on
+  ends that one: Android cancels a gesture when another is dispatched);
+- each `move` adds a segment from the last point; its duration is the time
+  since the event before it, clamped to 1..100 ms;
+- `up` ends the stroke at its point, `cancel` ends it where it is (moves
+  still waiting are dropped);
+- segments are dispatched one after another: the next only after the
+  previous one's callback; moves that arrive meanwhile are merged into one
+  segment to the newest point;
+- a stroke with no event for 3 s is ended where it is, and so is a
+  session's stroke when the session closes;
+- a `move` or `up` without a `down` (of the same session) is `bad_request`
+  with field `action`; a `cancel` without one does nothing;
+- when Android cancels a segment (a finger on the screen, another
+  gesture), the rest of that stroke is taken and ignored, until the next
+  `down`.
+
+`not_after_ms` is checked as for every `input.*` (`expired`). input.touch
+has a rate limit of its own: 240 events a second per session
+(`rate_limited`, `retry_after_ms`), not counted in the 50 a second of the
+other input methods.

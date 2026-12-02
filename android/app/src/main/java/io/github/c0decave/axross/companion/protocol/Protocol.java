@@ -22,9 +22,12 @@ public final class Protocol {
      * clipboard.get, window.foreground, the notification mirror
      * (notifications.list, notification.open, notification.reply and the
      * events notification.posted / notification.removed), the switches
-     * clipboard_read, share and notifications, and their capabilities.
+     * clipboard_read, share and notifications, and their capabilities;
+     * 5 (companion 0.3.0) - a faster screen: the low-latency H.264 encoder
+     * (screen.format's "lowlatency"), screen.adapt, screen.clock, the
+     * MEDIA age limit and input.touch (docs/PROTOCOL.md, section 13).
      */
-    public static final int REVISION = 4;
+    public static final int REVISION = 5;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
 
     /** The abstract socket's name (localabstract:axross-companion). */
@@ -64,7 +67,10 @@ public final class Protocol {
             // clipboard, keeping the screen on for a session)
             "input.enter", "clipboard.clear", "keep_awake", "input.check",
             // (buddy review 6: an editing key made here, after the check)
-            "input.key"));
+            "input.key",
+            // revision 5: the faster screen (section 13); input.touch is
+            // left out of hello below Android 8.0 (Backend)
+            "screen.lowlatency", "screen.adapt", "screen.clock", "screen.maxage", "input.touch"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user

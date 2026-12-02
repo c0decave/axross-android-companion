@@ -26,7 +26,12 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
                      sms.status, the sms.* events and their session
     Exports          backup.export's one-at-a-time, cancel, window and acks
     Remote           revision 3: screen.* and input.* checked, the input
-                     rate limit, the stream's size; MEDIA frames (Frame)
+                     rate limit, the stream's size; MEDIA frames (Frame);
+                     revision 5: screen.adapt, input.touch
+    MediaAge         revision 5: the writer drops MEDIA frames older than
+                     200 ms, then deltas until a key frame
+    TouchStroke      revision 5: input.touch as continued gesture
+                     segments, one at a time, moves merged
     Protocol, ErrorCode     constants
   CompanionService   the foreground service: LocalServerSocket, peer check, sessions, notification
   Backend            Session.Handler: what each method does on the phone
@@ -191,6 +196,15 @@ read), and the screens say that MMS are not received meanwhile.
 | compileSdk / targetSdk | 36 | the current platform |
 | minSdk | 26 | startForegroundService, notification channels, adaptive icons |
 | JUnit | 4.13.2 | tests only |
+
+**input.touch answered on arrival (revision 5).** A stroke's events must
+reach Android in the order they came, but requests run on a pool of
+workers. So `Session.Handler.arrived` (the reader thread, in order) may
+answer a call itself; `input.touch` is checked, handed to the stroke and
+answered there, and never queued (`screen.clock` too: its time is read
+with the least delay). The stroke plays one segment at a time (the next
+after the previous one's callback), so a fast client never makes Android
+cancel a segment by dispatching another over it.
 
 ## CI
 

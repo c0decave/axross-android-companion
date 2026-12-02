@@ -1,8 +1,8 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/c0decave/axross-android-companion/blob/main/protocol/schema/protocol-v2.schema.json",
- "title": "axross companion protocol, version 2 (revision 3)",
- "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over.",
+ "title": "axross companion protocol, version 2 (revision 5)",
+ "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over. Revision 5 (companion 0.3.0) adds screen.adapt, screen.clock, input.touch, screen.format's lowlatency and the capabilities screen.lowlatency, screen.adapt, screen.clock, screen.maxage and input.touch (docs/PROTOCOL.md, section 13).",
  "oneOf": [
   {
    "$ref": "#/$defs/Request"
@@ -15,7 +15,7 @@
   }
  ],
  "x-protocol-version": 2,
- "x-protocol-revision": 3,
+ "x-protocol-revision": 5,
  "x-socket": "localabstract:axross-companion",
  "x-methods": {
   "hello": {
@@ -384,6 +384,30 @@
    },
    "result": {
     "$ref": "#/$defs/empty.result"
+   }
+  },
+  "screen.adapt": {
+   "params": {
+    "$ref": "#/$defs/screen.adapt.params"
+   },
+   "result": {
+    "$ref": "#/$defs/screen.adapt.result"
+   }
+  },
+  "screen.clock": {
+   "params": {
+    "$ref": "#/$defs/screen.clock.params"
+   },
+   "result": {
+    "$ref": "#/$defs/screen.clock.result"
+   }
+  },
+  "input.touch": {
+   "params": {
+    "$ref": "#/$defs/input.touch.params"
+   },
+   "result": {
+    "$ref": "#/$defs/input.result"
    }
   }
  },
@@ -1310,7 +1334,7 @@
      "const": 2
     },
     "revision": {
-     "description": "Additions within the protocol version: 1 for companion 0.1.2, 2 for 0.1.3, 3 for 0.2.0; absent (0) before.",
+     "description": "Additions within the protocol version: 1 for companion 0.1.2, 2 for 0.1.3, 3 and 4 for 0.2.0, 5 for 0.3.0; absent (0) before.",
      "type": "integer",
      "minimum": 0
     },
@@ -3075,6 +3099,10 @@
       180,
       270
      ]
+    },
+    "lowlatency": {
+     "description": "Revision 5: the H.264 encoder took the low-latency settings (false for JPEG, and where the encoder refused them).",
+     "type": "boolean"
     }
    },
    "required": [
@@ -3355,6 +3383,109 @@
    "required": [
     "field",
     "key"
+   ]
+  },
+  "screen.adapt.params": {
+   "description": "Revision 5: changes the running stream of the asking session; every value optional (absent: unchanged).",
+   "type": "object",
+   "properties": {
+    "bit_rate": {
+     "type": "integer",
+     "minimum": 250000,
+     "maximum": 32000000
+    },
+    "max_size": {
+     "anyOf": [
+      {
+       "const": 0
+      },
+      {
+       "type": "integer",
+       "minimum": 320,
+       "maximum": 4096
+      }
+     ]
+    },
+    "max_fps": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    }
+   }
+  },
+  "screen.adapt.result": {
+   "description": "The values now in force (a JPEG stream keeps its bit_rate: it ignores it).",
+   "type": "object",
+   "properties": {
+    "bit_rate": {
+     "type": "integer",
+     "minimum": 250000,
+     "maximum": 32000000
+    },
+    "max_size": {
+     "anyOf": [
+      {
+       "const": 0
+      },
+      {
+       "type": "integer",
+       "minimum": 320,
+       "maximum": 4096
+      }
+     ]
+    },
+    "max_fps": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    }
+   },
+   "required": [
+    "bit_rate",
+    "max_size",
+    "max_fps"
+   ]
+  },
+  "screen.clock.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "screen.clock.result": {
+   "description": "Revision 5: System.nanoTime() / 1000 on the phone when answered - the clock of MEDIA pts_us.",
+   "type": "object",
+   "properties": {
+    "now_us": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "now_us"
+   ]
+  },
+  "input.touch.params": {
+   "description": "Revision 5: one event of a touch stroke; answered at once.",
+   "type": "object",
+   "properties": {
+    "action": {
+     "enum": [
+      "down",
+      "move",
+      "up",
+      "cancel"
+     ]
+    },
+    "point": {
+     "$ref": "#/$defs/Point"
+    },
+    "not_after_ms": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "action",
+    "point"
    ]
   }
  }

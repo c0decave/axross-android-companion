@@ -39,6 +39,15 @@ public final class Remote {
     /** The longest text clipboard.set takes (UTF-16 units). */
     public static final int MAX_CLIPBOARD = 100_000;
 
+    /** Revision 5: screen.adapt calls per second and session. */
+    public static final int ADAPTS_PER_SECOND = 4;
+    /** Revision 5: input.touch events per second and session (a budget apart from the other input's). */
+    public static final int TOUCHES_PER_SECOND = 240;
+    /** Revision 5: a MEDIA frame that waited longer than this for the writer is dropped. */
+    public static final long MAX_MEDIA_AGE_MS = 200;
+    public static final List<String> TOUCH_ACTIONS = Collections.unmodifiableList(Arrays.asList(
+            "down", "move", "up", "cancel"));
+
     public static final List<String> GLOBAL_ACTIONS = Collections.unmodifiableList(Arrays.asList(
             "back", "home", "recents", "notifications", "quick_settings", "power_dialog",
             "lock_screen", "screenshot"));
@@ -81,6 +90,46 @@ public final class Remote {
         Gesture(List<Point> points, long durationMs) {
             this.points = points;
             this.durationMs = durationMs;
+        }
+    }
+
+    /**
+     * Revision 5: screen.adapt's parameters; -1 where a value was not given
+     * (it stays as it is).
+     */
+    public static final class Adapt {
+        public final int bitRate;
+        public final int maxSize;
+        public final int maxFps;
+
+        Adapt(int bitRate, int maxSize, int maxFps) {
+            this.bitRate = bitRate;
+            this.maxSize = maxSize;
+            this.maxFps = maxFps;
+        }
+
+        /**
+         * The values in force after this call, from those in force before
+         * ({bit_rate, max_size, max_fps}).
+         */
+        public int[] applyTo(int bitRate, int maxSize, int maxFps) {
+            return new int[] {
+                this.bitRate >= 0 ? this.bitRate : bitRate,
+                this.maxSize >= 0 ? this.maxSize : maxSize,
+                this.maxFps >= 0 ? this.maxFps : maxFps,
+            };
+        }
+    }
+
+    /** Revision 5: one event of a touch stroke (input.touch). */
+    public static final class Touch {
+        /** "down", "move", "up" or "cancel". */
+        public final String action;
+        public final Point point;
+
+        Touch(String action, Point point) {
+            this.action = action;
+            this.point = point;
         }
     }
 
@@ -131,7 +180,13 @@ public final class Remote {
             case "screen.prepare":
             case "screen.stop":
             case "screen.keyframe":
+            case "screen.clock":
                 return Requests.NONE;
+            case "screen.adapt":
+                return adapt(p);
+            case "input.touch":
+                return new Touch(p.reqEnum("action", TOUCH_ACTIONS.toArray(new String[0])),
+                        point(p.reqList("point", 2, 2), "point"));
             case "screen.start": {
                 String codec = p.optEnum("codec", CODEC_H264, CODEC_H264, CODEC_JPEG);
                 int maxSize = p.optInt("max_size", 1280, 0, 4096);
@@ -190,6 +245,23 @@ public final class Remote {
         }
     }
 
+    /**
+     * screen.adapt {[bit_rate: 250000..32000000], [max_size: 0 or
+     * 320..4096], [max_fps: 1..60]} - the bounds of screen.start.
+     */
+    private static Adapt adapt(Params p) throws RequestException {
+        int bitRate = p.has("bit_rate") ? p.optInt("bit_rate", -1, 250_000, 32_000_000) : -1;
+        int maxSize = -1;
+        if (p.has("max_size")) {
+            maxSize = p.optInt("max_size", -1, 0, 4096);
+            if (maxSize != 0 && maxSize < 320) {
+                throw RequestException.bad("max_size", "max_size must be 0 or 320..4096");
+            }
+        }
+        int maxFps = p.has("max_fps") ? p.optInt("max_fps", -1, 1, 60) : -1;
+        return new Adapt(bitRate, maxSize, maxFps);
+    }
+
     /** A text of 1..max UTF-16 units, no NUL, no unpaired surrogate. */
     private static String text(Params p, int max) throws RequestException {
         String text = p.reqString("text", 1, max);
@@ -221,6 +293,13 @@ public final class Remote {
                 throw RequestException.bad(g.points.size() == 1 ? "point" : "points",
                         "outside the display (" + width + "x" + height + ")");
             }
+        }
+    }
+
+    /** One point inside the display, as {@link #checkInside(Gesture, int, int)} (revision 5: input.touch). */
+    public static void checkInside(Point p, int width, int height, String field) throws RequestException {
+        if (p.x >= width || p.y >= height) {
+            throw RequestException.bad(field, "outside the display (" + width + "x" + height + ")");
         }
     }
 

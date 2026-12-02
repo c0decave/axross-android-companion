@@ -73,6 +73,13 @@ each is enforced.
   most 10 s, 64 points, every point inside the display; `screen.stop` stops
   only the asking session's own stream.
 
+- **Revision 5** adds no switch and no permission: `screen.adapt` and
+  `screen.clock` need "screen", `input.touch` needs "control" and the
+  accessibility service, as every `input.*`; `input.touch` has its own
+  limit of 240 events a second per session, `screen.adapt` 4 calls; a
+  touch stroke of a session that closed, or with no event for 3 s, is
+  ended.
+
 ## Messenger apps (revision 4)
 
 - **Three more switches, off by default:** "clipboard_read" (the computer

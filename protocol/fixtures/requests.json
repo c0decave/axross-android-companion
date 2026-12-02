@@ -2097,6 +2097,143 @@
       },
       "expect": "bad_request",
       "field": "text"
+    },
+    {
+      "name": "screen.adapt bit rate",
+      "method": "screen.adapt",
+      "params": {
+        "bit_rate": 2000000
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "screen.adapt all",
+      "method": "screen.adapt",
+      "params": {
+        "bit_rate": 8000000,
+        "max_size": 720,
+        "max_fps": 60
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "screen.adapt nothing",
+      "method": "screen.adapt",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "screen.adapt native size",
+      "method": "screen.adapt",
+      "params": {
+        "max_size": 0
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "screen.adapt bit rate too low",
+      "method": "screen.adapt",
+      "params": {
+        "bit_rate": 1000
+      },
+      "expect": "bad_request",
+      "field": "bit_rate"
+    },
+    {
+      "name": "screen.adapt size too small",
+      "method": "screen.adapt",
+      "params": {
+        "max_size": 100
+      },
+      "expect": "bad_request",
+      "field": "max_size"
+    },
+    {
+      "name": "screen.adapt fps 61",
+      "method": "screen.adapt",
+      "params": {
+        "max_fps": 61
+      },
+      "expect": "bad_request",
+      "field": "max_fps"
+    },
+    {
+      "name": "screen.clock",
+      "method": "screen.clock",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "input.touch down",
+      "method": "input.touch",
+      "params": {
+        "action": "down",
+        "point": [
+          100,
+          200
+        ]
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "input.touch move, with not_after_ms",
+      "method": "input.touch",
+      "params": {
+        "action": "move",
+        "point": [
+          110,
+          210
+        ],
+        "not_after_ms": 5000
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "input.touch cancel",
+      "method": "input.touch",
+      "params": {
+        "action": "cancel",
+        "point": [
+          0,
+          0
+        ]
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "input.touch unknown action",
+      "method": "input.touch",
+      "params": {
+        "action": "press",
+        "point": [
+          1,
+          1
+        ]
+      },
+      "expect": "bad_request",
+      "field": "action"
+    },
+    {
+      "name": "input.touch no point",
+      "method": "input.touch",
+      "params": {
+        "action": "up"
+      },
+      "expect": "bad_request",
+      "field": "point"
+    },
+    {
+      "name": "input.touch negative",
+      "method": "input.touch",
+      "params": {
+        "action": "down",
+        "point": [
+          -1,
+          5
+        ]
+      },
+      "expect": "bad_request",
+      "field": "point"
     }
   ]
 }
