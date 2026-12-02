@@ -56,6 +56,12 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
   ControlService     the accessibility service: gestures, global actions,
                      text into the focused field
 android/app/src/test/...   JVM unit tests, also against protocol/fixtures
+android/mirror/      axross-adb-mirror (docs/ADB-MIRROR.md): the ADB fast
+                     mode's helper for app_process - not part of the app.
+                     Plain Java (tested on the JVM): Args, Packets, Control,
+                     Pointers, SendQueue, Sizes; Android (by reflection):
+                     Main, Mirror, Capture, VideoEncoder, Injector,
+                     Workarounds
 protocol/            schema and fixtures (shared with axross)
 scripts/             check_pins.py, smoke_test.sh, ci/ (the reference client,
                      the protocol and manifest checks)

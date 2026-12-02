@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "axross-android-companion"
 include(":app")
+// axross-adb-mirror, the ADB fast mode's helper (docs/ADB-MIRROR.md)
+include(":mirror")
