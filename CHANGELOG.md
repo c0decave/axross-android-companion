@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-02)
 
 Protocol 2, revision 3: the screen and input for axross-android-buddy
 (docs/PROTOCOL.md, section 11). Additions a client of revision 2 can
