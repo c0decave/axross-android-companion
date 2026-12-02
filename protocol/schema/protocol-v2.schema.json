@@ -1,8 +1,8 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/c0decave/axross-android-companion/blob/main/protocol/schema/protocol-v2.schema.json",
- "title": "axross companion protocol, version 2 (revision 3)",
- "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over.",
+ "title": "axross companion protocol, version 2 (revision 5)",
+ "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over. Revision 5 (companion 0.2.1) adds the method telephony.info (the radio's state per active SIM, READ_PHONE_STATE only, no cell identities and no identifiers) and its capability.",
  "oneOf": [
   {
    "$ref": "#/$defs/Request"
@@ -15,7 +15,7 @@
   }
  ],
  "x-protocol-version": 2,
- "x-protocol-revision": 3,
+ "x-protocol-revision": 5,
  "x-socket": "localabstract:axross-companion",
  "x-methods": {
   "hello": {
@@ -56,6 +56,14 @@
    },
    "result": {
     "$ref": "#/$defs/subscriptions.list.result"
+   }
+  },
+  "telephony.info": {
+   "params": {
+    "$ref": "#/$defs/telephony.info.params"
+   },
+   "result": {
+    "$ref": "#/$defs/telephony.info.result"
    }
   },
   "contacts.list": {
@@ -1513,6 +1521,322 @@
    "required": [
     "subscriptions",
     "default_sms_sub_id"
+   ]
+  },
+  "telephony.info.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "telephony.info.result": {
+   "type": "object",
+   "properties": {
+    "subscriptions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/RadioState"
+     }
+    },
+    "cells": {
+     "type": "null"
+    },
+    "cells_reason": {
+     "type": "string",
+     "enum": [
+      "no_location_permission"
+     ]
+    }
+   },
+   "required": [
+    "subscriptions",
+    "cells",
+    "cells_reason"
+   ]
+  },
+  "RadioState": {
+   "type": "object",
+   "properties": {
+    "sub_id": {
+     "type": "integer"
+    },
+    "slot_index": {
+     "type": "integer"
+    },
+    "operator_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "operator_numeric": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9]{5,6}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "sim_state": {
+     "type": "string"
+    },
+    "roaming": {
+     "type": "boolean"
+    },
+    "data_network_type": {
+     "type": "string"
+    },
+    "voice_network_type": {
+     "type": "string"
+    },
+    "override_network_type": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "level": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 4
+        },
+        "lte": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -43
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -34,
+               "maximum": 3
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rssnr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -20,
+               "maximum": 30
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rssi": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -113,
+               "maximum": -51
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "nr": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "ss_rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -44
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ss_rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -43,
+               "maximum": 20
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ss_sinr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -23,
+               "maximum": 40
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -44
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -43,
+               "maximum": 20
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_sinr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -23,
+               "maximum": 23
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "gsm": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rssi": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -113,
+               "maximum": -51
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "wcdma": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rscp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -120,
+               "maximum": -24
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ecno": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -24,
+               "maximum": 1
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "level"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "sub_id",
+    "slot_index",
+    "sim_state",
+    "roaming",
+    "data_network_type",
+    "voice_network_type",
+    "signal"
    ]
   },
   "contacts.list.params": {

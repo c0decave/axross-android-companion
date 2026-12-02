@@ -47,6 +47,12 @@ accessibility service - each behind a switch on the phone that only the
 phone's user can turn on, and with a notification while it is on
 (section 11).
 
+Revision 4 (companion 0.2.0) adds messenger apps on the computer (section
+12). Revision 5 (companion 0.2.1) adds what a client of revision 4 can
+ignore: `telephony.info`, the radio's state per active SIM - operator,
+network types, roaming, the SIM's state and the signal - with
+READ_PHONE_STATE only, never an identifier (section 7).
+
 ## 1. Transport
 
 - The companion listens on the **abstract** Unix domain socket
@@ -394,6 +400,51 @@ runtime permission; without it the answer is `permission_denied`.
 
 `{}` → `{"subscriptions": [Subscription...], "default_sms_sub_id": int}`
 (`-1` when there is no default). An empty list on a phone without a SIM.
+
+### `telephony.info` (needs READ_PHONE_STATE; revision 5)
+
+`{}` → the radio's state for each active SIM, as Android's TelephonyManager
+gives it to an app with READ_PHONE_STATE and **no location permission**
+(the companion has none and asks for none):
+
+```json
+{"subscriptions": [
+   {"sub_id": 1, "slot_index": 0, "operator_name": "Telekom.de",
+    "operator_numeric": "26201", "sim_state": "ready", "roaming": false,
+    "data_network_type": "lte", "voice_network_type": "lte",
+    "override_network_type": null,
+    "signal": {"level": 3,
+               "lte": {"rsrp": -96, "rsrq": -11, "rssnr": 14, "rssi": -65},
+               "nr": {"ss_rsrp": -92, "ss_rsrq": -11, "ss_sinr": 17,
+                      "csi_rsrp": null, "csi_rsrq": null, "csi_sinr": null},
+               "gsm": null, "wcdma": null}}],
+ "cells": null, "cells_reason": "no_location_permission"}
+```
+
+- `operator_name` / `operator_numeric`: the registered network
+  (`getNetworkOperatorName`, `getNetworkOperator` - MCC and MNC, 5 or 6
+  digits, else null); null when not registered.
+- `sim_state`: `absent`, `pin_required`, `puk_required`, `network_locked`,
+  `ready`, `not_ready`, `perm_disabled`, `card_io_error`,
+  `card_restricted` or `unknown`.
+- `data_network_type`, `voice_network_type`: `gprs`, `edge`, `umts`,
+  `cdma`, `evdo_0`, `evdo_a`, `1xrtt`, `hsdpa`, `hsupa`, `hspa`, `iden`,
+  `evdo_b`, `lte`, `ehrpd`, `hspap`, `gsm`, `td_scdma`, `iwlan`,
+  `lte_ca`, `nr` or `unknown` (a client treats any other as `unknown`).
+- `override_network_type`: reserved (5G NSA as the status bar shows it
+  needs a listener); null in this revision.
+- `signal`: null below Android 9. `level` is Android's 0-4; the per-RAT
+  objects (Android 10+) are null when that RAT has no measurement, and a
+  value Android does not have, or one outside the measurement's range, is
+  null. dBm: `rsrp`, `rssi`, `ss_rsrp`, `csi_rsrp`, `rscp`; dB: `rsrq`,
+  `rssnr`, `ss_rsrq`, `ss_sinr`, `csi_rsrq`, `csi_sinr`, `ecno`.
+- `cells` is always null with `cells_reason` `no_location_permission`:
+  cell identities (cell ids, TAC, PCI, ARFCN) need the location
+  permission.
+- Never in the answer: the IMSI, the ICCID, the IMEI, a phone number.
+
+A companion before revision 5 answers `unknown_method`; a client checks
+the capability `telephony.info` first.
 
 ### `contacts.list` (needs READ_CONTACTS)
 
@@ -861,6 +912,13 @@ switch `keep_awake`; from buddy review 5, `input.check` with the method
 `input.key` with the method `input.key`). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
+
+**Revision 5 (companion 0.2.1)**, within version 2: the method
+`telephony.info` (section 7) and its capability `telephony.info`;
+`hello`'s `"revision": 5`. It needs READ_PHONE_STATE (which the
+companion already asks for) and no switch: it reads the radio's state,
+changes nothing, and gives no identifier. A client of revision 4 sees
+only a capability it ignores.
 
 ## 11. Screen and input (revision 3)
 

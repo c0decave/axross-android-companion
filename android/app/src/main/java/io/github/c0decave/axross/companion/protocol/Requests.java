@@ -283,6 +283,7 @@ public final class Requests {
             case "ping":
             case "status":
             case "subscriptions.list":
+            case "telephony.info":
                 return NONE;
             case "contacts.list":
                 return new Page(p.optInt("offset", 0, 0, 10_000_000), p.optInt("limit", 500, 1, 1000));

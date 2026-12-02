@@ -22,9 +22,11 @@ public final class Protocol {
      * clipboard.get, window.foreground, the notification mirror
      * (notifications.list, notification.open, notification.reply and the
      * events notification.posted / notification.removed), the switches
-     * clipboard_read, share and notifications, and their capabilities.
+     * clipboard_read, share and notifications, and their capabilities; 5
+     * (companion 0.2.1) - telephony.info, the radio's state per SIM
+     * (READ_PHONE_STATE only: no cell identities), and its capability.
      */
-    public static final int REVISION = 4;
+    public static final int REVISION = 5;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
 
     /** The abstract socket's name (localabstract:axross-companion). */
@@ -64,7 +66,9 @@ public final class Protocol {
             // clipboard, keeping the screen on for a session)
             "input.enter", "clipboard.clear", "keep_awake", "input.check",
             // (buddy review 6: an editing key made here, after the check)
-            "input.key"));
+            "input.key",
+            // revision 5: the radio's state (READ_PHONE_STATE, no switch)
+            "telephony.info"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user

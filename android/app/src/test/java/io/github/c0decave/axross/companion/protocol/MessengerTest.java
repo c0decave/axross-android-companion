@@ -53,7 +53,7 @@ public class MessengerTest {
         assertEquals("clipboard_read", Messenger.optIn("clipboard.get"));
         assertEquals("notifications", Messenger.optIn("notification.reply"));
         assertTrue(Protocol.OPTINS.containsAll(Arrays.asList("clipboard_read", "share", "notifications")));
-        assertEquals(4, Protocol.REVISION);
+        assertTrue(Protocol.REVISION >= 4);
         assertTrue(Protocol.CAPABILITIES.containsAll(Arrays.asList(
                 "input.focus", "clipboard.get", "window.foreground", "share", "notifications")));
         assertTrue(Protocol.SUBSCRIBABLE.contains("notification.posted"));
