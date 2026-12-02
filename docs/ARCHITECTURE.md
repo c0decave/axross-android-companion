@@ -64,7 +64,8 @@ android/mirror/      axross-adb-mirror (docs/ADB-MIRROR.md): the ADB fast
                      Workarounds
 protocol/            schema and fixtures (shared with axross)
 scripts/             check_pins.py, smoke_test.sh, ci/ (the reference client,
-                     the protocol and manifest checks)
+                     the protocol and manifest checks, build_mirror.sh and
+                     mirror_jar.py: the reproducible jar)
 ```
 
 The split is the point: everything a client can send is handled by the
@@ -212,10 +213,18 @@ with the least delay). The stroke plays one segment at a time (the next
 after the previous one's callback), so a fast client never makes Android
 cancel a segment by dispatching another over it.
 
+**The ADB fast mode is a separate program (revision 5's companion
+release).** The helper in `android/mirror` runs as the shell, not in the
+app: it needs no consent dialog and no accessibility service, and for
+that reason it is never started by the companion and never by buddy on
+its own (docs/ADB-MIRROR.md, "Security model"). It is a Gradle
+application module only to get a dex; the release jar is made from that
+dex by a script so that it is byte-for-byte reproducible.
+
 ## CI
 
 The workflows only set up and call scripts: the build job's work is in
-`scripts/ci/build.sh`, the smoke test's in `scripts/smoke_test.sh`, the
+`scripts/ci/build.sh` (with `scripts/ci/build_mirror.sh`), the smoke test's in `scripts/smoke_test.sh`, the
 release's check of the signed APK in `scripts/ci/verify_release.sh`
 (changing those needs no change of `.github/`). They write what matters as
 annotations (lint's findings, the app's log and the telephony side of the

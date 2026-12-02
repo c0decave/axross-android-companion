@@ -23,6 +23,9 @@ ignore; `protocol` stays 2; no new permission, no new switch.
   played as continued accessibility gestures, answered at once, 240
   events a second (Android 8.0+). Capability `input.touch`.
 - The JPEG path reuses its bitmaps and output buffer.
+- `axross-adb-mirror-<version>.jar`, a new release asset: the ADB fast
+  mode's helper for `app_process`, built reproducibly from `android/mirror`
+  (docs/ADB-MIRROR.md). It is not part of the app.
 
 ## 0.2.0 (2026-12-02)
 

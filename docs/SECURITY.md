@@ -80,6 +80,16 @@ each is enforced.
   touch stroke of a session that closed, or with no event for 3 s, is
   ended.
 
+## The ADB fast mode (axross-adb-mirror)
+
+Not the app: a helper the computer starts with `app_process` as the
+shell, which bypasses every switch and consent above - so
+axross-android-buddy starts it only on its user's explicit choice, with a
+notice. It accepts one client of uid 0 or 2000, deletes its own jar at
+its start, logs nothing about the screen or input, and exits when the
+connection ends; buddy checks the jar's pinned SHA-256 before every push.
+Details: [ADB-MIRROR.md](ADB-MIRROR.md).
+
 ## Messenger apps (revision 4)
 
 - **Three more switches, off by default:** "clipboard_read" (the computer

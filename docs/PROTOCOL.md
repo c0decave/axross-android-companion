@@ -1267,3 +1267,9 @@ and `continueStroke`):
 has a rate limit of its own: 240 events a second per session
 (`rate_limited`, `retry_after_ms`), not counted in the 50 a second of the
 other input methods.
+
+### What else
+
+The ADB fast mode (`axross-adb-mirror`, a helper the computer starts over
+ADB with shell rights, outside this protocol and outside the companion's
+switches) is described in [ADB-MIRROR.md](ADB-MIRROR.md).

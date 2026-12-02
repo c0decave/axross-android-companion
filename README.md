@@ -63,8 +63,12 @@ screen takes no token).
 
 The phone shows "axross is connected" while a client is attached; the
 service stops by itself five minutes after the last one left. Release
-assets: `axross-android-companion-<version>.apk` and `SHA256SUMS` (with
-provenance attestations); axross checks the checksum before it installs.
+assets: `axross-android-companion-<version>.apk`,
+`axross-adb-mirror-<version>.jar` (since 0.3.0: the ADB fast mode's
+helper, started with `app_process`, not part of the app -
+[docs/ADB-MIRROR.md](docs/ADB-MIRROR.md)) and `SHA256SUMS` (with
+provenance attestations); axross checks the checksum before it installs,
+axross-android-buddy before every push of the jar.
 
 ### Permissions: which need the phone's user
 
@@ -115,8 +119,9 @@ You need JDK 17, Gradle 8.14.x and the Android SDK (platform 36) with
 `ANDROID_HOME` set.
 
 ```sh
-gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures)
+gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures; the mirror's wire)
 gradle -p android assembleDebug          # -> android/app/build/outputs/apk/debug/app-debug.apk
+bash scripts/ci/build_mirror.sh          # -> build/mirror/axross-adb-mirror-<version>.jar (built twice, compared)
 python3 -I scripts/ci/check_protocol.py  # schema, fixtures and docs/PROTOCOL.md agree
 python3 -I scripts/ci/check_manifest.py  # permissions and exported components
 bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   # an emulator
@@ -161,8 +166,9 @@ A release: set `companion.version` in `android/gradle.properties`, give
 `CHANGELOG.md` its `## X.Y.Z (date)` section, tag `vX.Y.Z` and push the
 tag. `release.yml` runs the whole CI first, builds and signs the APK,
 verifies the signature (and that it asks for no network permission),
-attests the provenance and makes a **draft** release with the APK and
-`SHA256SUMS`; you look at it and publish.
+builds axross-adb-mirror's jar twice from clean (the same bytes or no
+release), attests the provenance and makes a **draft** release with the
+APK, the jar and `SHA256SUMS`; you look at it and publish.
 
 ## CI and the supply chain
 
@@ -173,7 +179,8 @@ attests the provenance and makes a **draft** release with the APK and
    `scripts/ci/check_protocol.py`, `scripts/ci/check_manifest.py`.
 2. **build** - the JVM unit tests, the debug APK, lint (reported), the
    merged manifest's rules and the APK's permissions (`aapt2 dump
-   permissions`: no INTERNET).
+   permissions`: no INTERNET), axross-adb-mirror's jar built twice from
+   clean and compared (its SHA-256 as a notice).
 3. **smoke** - the APK in an emulator (`scripts/smoke_test.sh`): `pm grant`,
    `am start-foreground-service --es token`, `adb forward`, the reference
    client: the handshake (hello and auth), status, SIMs, contacts, threads,
