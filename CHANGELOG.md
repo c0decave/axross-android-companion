@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch
   that is off, scrolled to it and marked ("axross-android-buddy on your
