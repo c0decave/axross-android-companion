@@ -30,6 +30,8 @@
 # and the same client_ref again must be a duplicate (not sent again). The
 # fallback start (`am start ... ShellStartActivity --es token`) must hand
 # its token to the service; MainActivity, the launcher's, must not take one.
+# ShellStartActivity --es show_optin control opens the app at that switch
+# and leaves it off.
 #
 # Afterwards: the app's process (the second one) is still alive, its log
 # has no crash, and its own log lines carry neither the text sent, nor the
@@ -287,6 +289,24 @@ if echo "$GOT" | grep -q '"unknown_token"'; then
     say "ok   MainActivity takes no token (unknown_token)"
 else
     say "FAIL MainActivity took a token: $(echo "$GOT" | head -c 300)"
+    result=1
+fi
+
+# One tap for a switch (capability optins.show): the shell opens the app at
+# a switch, marked - and nothing is changed (the user taps it, or not).
+timeout 60 adb shell am start -n "$PACKAGE/$CLASSES.ShellStartActivity" --es show_optin control > /dev/null 2>&1
+sleep 3
+GOT=$(ping_with "$TOKEN3")
+if echo "$GOT" | grep -q '"control": *false'; then
+    say "ok   ShellStartActivity --es show_optin control: shown, the switch still off"
+else
+    say "FAIL show_optin changed the switch or broke the session: $(echo "$GOT" | head -c 300)"
+    result=1
+fi
+if app_log | grep -q "opened the switch control for the user"; then
+    say "ok   show_optin: the app opened at the switch"
+else
+    say "FAIL show_optin: the app did not open at the switch"
     result=1
 fi
 timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true

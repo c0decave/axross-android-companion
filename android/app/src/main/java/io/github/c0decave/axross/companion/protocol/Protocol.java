@@ -64,7 +64,10 @@ public final class Protocol {
             // clipboard, keeping the screen on for a session)
             "input.enter", "clipboard.clear", "keep_awake", "input.check",
             // (buddy review 6: an editing key made here, after the check)
-            "input.key"));
+            "input.key",
+            // (the shell may open the app at a switch for the user to tap:
+            // ShellStartActivity's show_optin - it only shows, never sets)
+            "optins.show"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user

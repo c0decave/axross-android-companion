@@ -53,6 +53,16 @@ each is enforced.
   and never writes `enabled_accessibility_services`. The switches ignore
   taps while another window covers them (`setFilterTouchesWhenObscured`),
   so an app on the phone can't trick the user into one (tapjacking).
+- **Opening a switch is not setting it.** The shell may open the app at a
+  switch that is off (`ShellStartActivity --es show_optin <switch>`,
+  DUMP-guarded like the token): the screen scrolls to it and marks it,
+  and the user taps it - or not. That code path calls no setter, clicks
+  nothing and writes no preference (`ShowOptInTest` reads the sources:
+  only MainActivity's switch listeners, on a change by the user, and the
+  notifications' "Turn off" call `OptIns.set`). Only an exact switch name
+  is shown; MainActivity, open to every app, still takes nothing from its
+  intent, so no app can open it at a switch with the "the computer asks"
+  line to talk the user into it.
 - **Android's consents on top.** The screen needs Android's capture dialog
   before every stream (one consent, one stream; `ScreenCaptureActivity` is
   guarded by DUMP like `ShellStartActivity` and takes nothing from its
@@ -134,7 +144,7 @@ each is enforced.
 |---|---|---|---|
 | MainActivity | yes | - | the launcher; takes nothing from its intent (no token) |
 | CompanionService | yes | `android.permission.DUMP` | started by the shell (`am start-foreground-service --es token ...`); apps do not hold DUMP |
-| ShellStartActivity | yes | `android.permission.DUMP` | the shell's fallback start with a token (`am start ... --es token ...`); no intent filter, not in the launcher, no screen |
+| ShellStartActivity | yes | `android.permission.DUMP` | the shell's fallback start with a token (`am start ... --es token ...`), and `--es show_optin <switch>`, which opens the app at a switch for the user to tap (changes nothing); no intent filter, not in the launcher, no screen |
 | SmsDeliverReceiver | yes | `BROADCAST_SMS` | required of a default SMS app; only the system sends it |
 | MmsDeliverReceiver | yes | `BROADCAST_WAP_PUSH` | the same |
 | RespondService | yes | `SEND_RESPOND_VIA_MESSAGE` | the same; drops every request |

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- One tap to turn a switch on: the shell may open the app at a switch
+  that is off, scrolled to it and marked ("axross-android-buddy on your
+  computer asks for this switch"), with `am start -n
+  .../ShellStartActivity --es show_optin <switch>` (capability
+  `optins.show`; docs/PROTOCOL.md, section 11). It changes nothing: the
+  user taps the switch, and the choice is kept as before. Every switch
+  stays off by default. `ScreenCaptureActivity`, started while screen
+  sharing is off, opens the app at that switch the same way.
+
 ## 0.2.0 (2026-12-02)
 
 Protocol 2, revision 3: the screen and input for axross-android-buddy

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.net.Uri;
 import android.widget.Button;
@@ -12,6 +13,7 @@ import android.widget.Switch;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import io.github.c0decave.axross.companion.protocol.Protocol;
+import io.github.c0decave.axross.companion.protocol.ShowOptIn;
 
 /**
  * The one screen: what the app is, the permissions and their state (with a
@@ -21,9 +23,18 @@ import io.github.c0decave.axross.companion.protocol.Protocol;
  * no "listen" (since 0.1.2); its button starts the service without a token.
  * The shell gives tokens to the service directly, or through
  * {@link ShellStartActivity}, which only the shell may start.
+ *
+ * <p>The shell may also ask, through ShellStartActivity ({@code --es
+ * show_optin <switch>}), that a switch be shown: the screen then opens
+ * scrolled to it, marked, with a line saying the computer asks for it. That
+ * comes through {@link #SHOW}, this process's memory - still nothing from
+ * the intent - and it only shows: the user's tap is what turns it on.
  */
 public final class MainActivity extends Activity {
     private static final int REQUEST_PERMISSIONS = 1;
+
+    /** The switch the shell asked to show (set by ShellStartActivity and ScreenCaptureActivity only). */
+    static final ShowOptIn SHOW = new ShowOptIn();
 
     private TextView state;
     private Switch screenSwitch;
@@ -36,12 +47,21 @@ public final class MainActivity extends Activity {
     private final java.util.Map<String, android.widget.CheckBox> mirrorBoxes = new java.util.LinkedHashMap<>();
     /** refresh() sets the switches: not a change by the user. */
     private boolean refreshing;
+    /** Each switch by its name (the shell's show_optin scrolls to one). */
+    private final java.util.Map<String, Switch> switches = new java.util.HashMap<>();
+    private LinearLayout box;
+    private ScrollView scroll;
+    private int pad;
+    /** The switch shown for the shell, and the line above it (null: none). */
+    private Switch marked;
+    private android.graphics.drawable.Drawable markedBackground;
+    private TextView markNote;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        LinearLayout box = new LinearLayout(this);
+        pad = (int) (16 * getResources().getDisplayMetrics().density);
+        box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad, pad, pad);
 
@@ -199,7 +219,15 @@ public final class MainActivity extends Activity {
         privacy.setPadding(0, pad, 0, 0);
         box.addView(privacy);
 
-        ScrollView scroll = new ScrollView(this);
+        switches.put(OptIns.SCREEN, screenSwitch);
+        switches.put(OptIns.CONTROL, controlSwitch);
+        switches.put(OptIns.CLIPBOARD, clipboardSwitch);
+        switches.put(OptIns.CLIPBOARD_READ, clipboardReadSwitch);
+        switches.put(OptIns.SHARE, shareSwitch);
+        switches.put(OptIns.NOTIFICATIONS, notificationsSwitch);
+        switches.put(OptIns.KEEP_AWAKE, keepAwakeSwitch);
+
+        scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
         scroll.addView(box);
         setContentView(scroll);
@@ -233,7 +261,58 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        String asked = SHOW.take(SystemClock.elapsedRealtime());
+        if (asked != null) {
+            mark(asked);
+        }
     }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        unmark();
+    }
+
+    // show-optin: begin - the shell's "show this switch". It scrolls and
+    // marks, nothing else: no setChecked, no click, no OptIns call
+    // (ShowOptInTest reads this part of the file and fails on them).
+
+    /** The switch scrolled to and marked, with a line above it. */
+    private void mark(String name) {
+        Switch s = switches.get(name);
+        if (s == null) {
+            return;
+        }
+        unmark();
+        marked = s;
+        markedBackground = s.getBackground();
+        s.setBackgroundColor(getColor(R.color.optin_marked));
+        markNote = new TextView(this);
+        markNote.setText(R.string.optin_asked);
+        markNote.setTypeface(Typeface.DEFAULT_BOLD);
+        markNote.setPadding(0, pad / 2, 0, 0);
+        box.addView(markNote, box.indexOfChild(s));
+        scroll.post(() -> {
+            if (marked == s && markNote != null) {
+                scroll.smoothScrollTo(0, Math.max(0, markNote.getTop() - pad));
+            }
+        });
+    }
+
+    /** The mark gone (the screen left). */
+    private void unmark() {
+        if (marked != null) {
+            marked.setBackground(markedBackground);
+            marked = null;
+            markedBackground = null;
+        }
+        if (markNote != null) {
+            box.removeView(markNote);
+            markNote = null;
+        }
+    }
+
+    // show-optin: end
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {

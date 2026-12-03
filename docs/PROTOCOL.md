@@ -742,6 +742,7 @@ was subscribed, each once.
 | connect | `adb forward tcp:0 localabstract:axross-companion`, then TCP to the port adb printed |
 | start, fallback | `adb shell am start -n io.github.c0decave.axross.companion/io.github.c0decave.axross.companion.ShellStartActivity --es token <64 hex>`, where Android refuses the service's start from the shell (below) |
 | open the app | `adb shell am start -n io.github.c0decave.axross.companion/.MainActivity` (when a grant failed: the user grants there; the screen takes no token) |
+| open a switch | `adb shell am start -n io.github.c0decave.axross.companion/io.github.c0decave.axross.companion.ShellStartActivity --es show_optin control` (capability `optins.show`): the app opens at that switch, marked, for the user to tap; nothing is changed (section 11) |
 
 Debug builds (CI) are `io.github.c0decave.axross.companion.debug` and
 listen on the same socket name; install one or the other. Their classes keep
@@ -858,7 +859,9 @@ from buddy review 4, `input.enter`, `clipboard.clear`, `keep_awake` with
 the methods `input.enter`, `clipboard.clear`, `screen.keep_awake` and the
 switch `keep_awake`; from buddy review 5, `input.check` with the method
 `input.check` and `input.focus`'s `conversation`; from buddy review 6,
-`input.key` with the method `input.key`). A
+`input.key` with the method `input.key`; and, outside the protocol,
+`optins.show`: ShellStartActivity's `--es show_optin <switch>` opens the
+app at a switch for the user to tap, section 11). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
@@ -873,7 +876,8 @@ in the app, each part with a switch of its own:
 - `control` - "Let the computer tap, swipe and type";
 - `clipboard` - "Let the computer set the clipboard".
 
-No method, intent or extra changes a switch; `hello` and `status` report
+No method, intent or extra changes a switch (`show_optin`, below, only
+shows one); `hello` and `status` report
 them as `optins`, and so does every `ping` answer. Every change is sent at
 once to every authenticated session, subscribed or not, as the event
 `optins.changed` (data: the `optins` object). A client that steers the
@@ -895,6 +899,34 @@ Every method of this section answers `opt_in_required` (with `data.optin`)
 while its switch is off: `screen.*` needs `screen`, `input.*` `control`,
 `clipboard.set` `clipboard`. While `clipboard` is on, the service's
 notification says so.
+
+### Opening a switch for the user
+
+A client whose request was refused for a switch that is off may open that
+switch on the phone, so that the user turns it on with one tap (capability
+`optins.show`):
+
+```
+adb shell am start -n <package>/io.github.c0decave.axross.companion.ShellStartActivity --es show_optin <switch>
+```
+
+`<switch>` is one of the names in `optins` (`screen`, `control`,
+`clipboard`, `clipboard_read`, `share`, `notifications`, `keep_awake`),
+exactly. The app's screen opens scrolled to that switch, marked, with a
+line saying that the computer asks for it. **Nothing is changed**: the
+switch stays as it is until the user taps it, and the user's choice is
+kept as every switch's is. When the user turns it on, every session gets
+`optins.changed` at once; the client then lets the user repeat what was
+refused - it never sends the refused request again by itself. Any other
+value shows nothing; without a token (`--es token`) the activity starts
+no service either. Like the token, the extra is taken only from the shell
+(the activity is guarded by DUMP); `MainActivity`, which any app may
+start, still takes nothing from its intent - the switch to mark is handed
+over inside the app, for 10 s, once. `ScreenCaptureActivity`, started
+while `screen` is off, opens the app at the `screen` switch the same way.
+A companion without `optins.show` ignores the extra (and starts the
+service without a token, as for a plain start): a client then tells the
+user where the switch is instead.
 
 ### The screen stream
 

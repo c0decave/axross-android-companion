@@ -68,7 +68,9 @@
         <!-- Starts the service with a token where the shell may not start
              the service itself (am start -n ...ShellStartActivity with the
              token as the string extra "token"). Exported only to holders of DUMP (the shell,
-             no app); no screen, no launcher entry, finishes at once. -->
+             no app); no screen, no launcher entry, finishes at once. With the
+             string extra "show_optin" it opens the app at that switch, marked,
+             for the user to tap: it changes no switch (docs/SECURITY.md). -->
         <activity
             android:name=".ShellStartActivity"
             android:excludeFromRecents="true"

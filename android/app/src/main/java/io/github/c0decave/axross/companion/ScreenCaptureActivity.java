@@ -14,7 +14,8 @@ import android.widget.Toast;
  * after {@code screen.prepare} said "needed": a service may not open the
  * dialog from the background. Exported only to holders of DUMP (the shell),
  * as ShellStartActivity; it takes nothing from its intent. With the
- * "screen" switch off it says so and opens the app instead.
+ * "screen" switch off it says so and opens the app instead, at that
+ * switch (marked, as ShellStartActivity's show_optin does: not changed).
  */
 public final class ScreenCaptureActivity extends Activity {
     private static final int REQUEST_CAPTURE = 1;
@@ -27,6 +28,8 @@ public final class ScreenCaptureActivity extends Activity {
         }
         if (!OptIns.on(this, OptIns.SCREEN)) {
             Toast.makeText(this, R.string.screen_off_toast, Toast.LENGTH_LONG).show();
+            // (the app opens at the switch, marked - shown, not changed)
+            MainActivity.SHOW.offer(OptIns.SCREEN, android.os.SystemClock.elapsedRealtime());
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             ScreenService.announce("denied", "opt_in_required");
             finish();

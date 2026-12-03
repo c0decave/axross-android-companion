@@ -58,6 +58,7 @@
     <string name="open_accessibility">Open accessibility settings</string>
     <string name="control_label">axross companion: remote control</string>
     <string name="accessibility_description">Lets axross-android-buddy on your computer tap, swipe, press Back or Home and type into the field that has the focus - only over ADB and only while \"Let the computer tap, swipe and type\" is on in the app. It reads no screen content for anyone; a password field is written into, never read.</string>
+    <string name="optin_asked">axross-android-buddy on your computer asks for this switch. Turn it on only if you want to: it stays as you set it, and you can turn it off here at any time.</string>
     <string name="screen_off_toast">Screen sharing is off. Turn it on in axross companion first.</string>
     <string name="note_screen_title">Your screen is shared with the computer</string>
     <string name="note_screen_text">axross-android-buddy sees this screen over USB. Stop ends it.</string>

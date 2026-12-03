@@ -4,4 +4,6 @@
     <color name="primary_dark">#132538</color>
     <color name="accent">#2E86C1</color>
     <color name="ic_launcher_background">#1F3A5F</color>
+    <!-- the switch the computer asked to show (the accent, see-through: light and dark) -->
+    <color name="optin_marked">#552E86C1</color>
 </resources>

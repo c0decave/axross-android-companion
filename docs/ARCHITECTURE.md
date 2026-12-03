@@ -40,7 +40,8 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
   Exporter           backup.export, streamed
   Restore, RestoreActivity      backup.restore.*, with the user's yes
   MainActivity       the one screen (takes no token)
-  ShellStartActivity the shell's fallback start with a token (DUMP)
+  ShellStartActivity the shell's fallback start with a token (DUMP); its
+                     show_optin opens the app at a switch (ShowOptIn)
   SmsDeliverReceiver, MmsDeliverReceiver, ComposeActivity, RespondService
                      what Android requires of a default SMS app
   Perms, Notes, L    permissions and the role, notifications, the log
