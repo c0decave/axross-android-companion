@@ -22,5 +22,9 @@ dependencyResolutionManagement {
     }
 }
 
+// axross-adb-mirror, the ADB fast mode's helper (docs/ADB-MIRROR.md): its
+// own module, built only for its classes.dex
+include(":mirror")
+
 rootProject.name = "axross-android-companion"
 include(":app")
