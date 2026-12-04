@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- **axross-adb-display**, the phone's screen off while axross-android-buddy
+  mirrors it (docs/ADB-DISPLAY.md): a small `app_process` helper, not an
+  app - a release asset `axross-adb-display-<version>.jar`, built twice
+  from clean and compared (`scripts/ci/build_display.sh`), its SHA-256 in
+  `SHA256SUMS`. scrcpy's way per Android version (SurfaceControl;
+  DisplayControl on 14+). The display comes back when the live view ends,
+  the computer quits or crashes, or the cable goes - and, should the helper
+  itself die, through a guard process of its own (`setsid`, a pipe).
+  JVM unit tests for its arguments, lines, ways and guard.
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch

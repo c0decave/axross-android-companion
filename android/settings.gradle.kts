@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "axross-android-companion"
 include(":app")
+// axross-adb-display, the screen-off helper (docs/ADB-DISPLAY.md)
+include(":display")

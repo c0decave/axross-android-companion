@@ -32,6 +32,12 @@ phone (see [What is verified](#what-is-verified)).
 | Mark read, delete | only as the default SMS app (Android ignores other apps' writes): `not_default_sms_app` otherwise |
 | Backup | export of everything, streamed (optionally paced by the client's acks); restore of SMS, after the phone's user agreed on the phone, as the default SMS app |
 
+Beside the app, a release carries **axross-adb-display**
+(`axross-adb-display-<version>.jar`): a small helper axross-android-buddy
+runs with `app_process` while it mirrors the screen, to turn the phone's
+own display off and on again - also when the computer or the cable goes
+([docs/ADB-DISPLAY.md](docs/ADB-DISPLAY.md)). It is never installed.
+
 Later: sending MMS (`mms.send` answers `not_implemented`), restoring MMS,
 downloading MMS while the companion is the default SMS app, editing contacts.
 
