@@ -1,9 +1,10 @@
 # A release: on a tag vX.Y.Z the release APK is built, signed with the key
 # from the repository's secrets, its signature verified (against the
-# expected certificate, when the variable names one); the jars of the two
-# ADB helpers, axross-adb-audio and axross-adb-mirror, are each built twice
-# from clean and must come out the same bytes (scripts/ci/build_audio.sh,
-# build_mirror.sh); the SHA-256 sums of all three are written and
+# expected certificate, when the variable names one); the jars of the
+# three ADB helpers - axross-adb-audio, axross-adb-mirror and
+# axross-adb-display - are each built twice from clean and must come out the
+# same bytes (scripts/ci/build_helper.sh); the SHA-256 sums of all four
+# files are written and
 # their provenance attested, and a GitHub release made as a draft with the
 # CHANGELOG's notes for that version. Nothing is built
 # before the checks, the tests and the emulator's smoke test (ci.yml) pass.
@@ -64,34 +65,6 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # axross-adb-mirror (docs/ADB-MIRROR.md), the fast mode's helper: no
-  # secret, no environment, no signature - its SHA-256 in SHA256SUMS is
-  # what axross-android-buddy pins. Built twice from clean, the same bytes
-  # (scripts/ci/build_mirror.sh). publish waits for it and takes every
-  # release-* artifact: a release asset, in SHA256SUMS and the provenance
-  # attestation.
-  mirror:
-    needs: [check, ci]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: The toolchain (JDK 17, Gradle)
-        uses: ./.github/actions/android-toolchain
-      - name: axross-adb-mirror, built twice from clean, the same bytes
-        run: |
-          bash scripts/ci/build_mirror.sh release
-          test -f "release/axross-adb-mirror-$VERSION.jar"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-mirror
-          path: release/axross-adb-mirror-*.jar
-          if-no-files-found: error
-
   apk:
     needs: [check, ci]
     runs-on: ubuntu-24.04
@@ -147,32 +120,40 @@ jobs:
           path: release/*.apk
           if-no-files-found: error
 
-  # axross-adb-audio (docs/ADB-AUDIO.md): no secret, no signature - its
-  # SHA-256 in SHA256SUMS is what axross-android-buddy pins.
-  audio:
+  # The ADB helpers (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md): no
+  # secret, no environment, no signature - each jar's SHA-256 in
+  # SHA256SUMS is what axross-android-buddy pins. One script for all
+  # (scripts/ci/build_helper.sh): the helper's tests, its jar built twice
+  # from clean, the same bytes.
+  helper:
     needs: [check, ci]
+    strategy:
+      fail-fast: true
+      matrix:
+        name: [audio, mirror, display]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      NAME: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The toolchain (JDK 17, Gradle)
         uses: ./.github/actions/android-toolchain
-      - name: axross-adb-audio, built twice from clean, the same bytes
+      - name: The helper's jar, built twice from clean, the same bytes
         run: |
-          bash scripts/ci/build_audio.sh release
-          test -f "release/axross-adb-audio-$VERSION.jar"
+          bash scripts/ci/build_helper.sh "$NAME" release
+          test -f "release/axross-adb-$NAME-$VERSION.jar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-audio
-          path: release/axross-adb-audio-*.jar
+          name: release-${{ matrix.name }}
+          path: release/axross-adb-${{ matrix.name }}-*.jar
           if-no-files-found: error
 
   publish:
-    needs: [check, apk, audio, mirror]
+    needs: [check, apk, helper]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -187,7 +168,8 @@ jobs:
         with:
           persist-credentials: false
       # (every release-* artifact: the APK and each ADB helper's jar - a
-      # further helper adds its job above, to `needs`, and its line below)
+      # further helper adds its name to the helper job's matrix above and
+      # its line below)
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
@@ -197,7 +179,8 @@ jobs:
         run: |
           expected="axross-android-companion-$VERSION.apk
           axross-adb-audio-$VERSION.jar
-          axross-adb-mirror-$VERSION.jar"
+          axross-adb-mirror-$VERSION.jar
+          axross-adb-display-$VERSION.jar"
           for f in $expected; do test -f "release/$f" || { echo "::error::release/$f is missing"; exit 1; }; done
           found=$(cd release && ls -1 | sort)
           want=$(printf '%s\n' $expected | sort)

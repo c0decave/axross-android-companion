@@ -22,11 +22,12 @@ dependencyResolutionManagement {
     }
 }
 
-// axross-adb-mirror, the ADB fast mode's helper (docs/ADB-MIRROR.md): its
-// own module, built only for its classes.dex
-include(":mirror")
-
 rootProject.name = "axross-android-companion"
 include(":app")
 // axross-adb-audio, the phone audio's helper (docs/ADB-AUDIO.md)
 include(":audio")
+// axross-adb-mirror, the ADB fast mode's helper (docs/ADB-MIRROR.md): its
+// own module, built only for its classes.dex
+include(":mirror")
+// axross-adb-display, the screen-off helper (docs/ADB-DISPLAY.md)
+include(":display")

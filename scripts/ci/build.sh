@@ -4,9 +4,10 @@
 #
 #   bash scripts/ci/build.sh
 #
-# - the JVM unit tests (the app's and axross-adb-audio's) and the debug APK;
-# - axross-adb-audio's jar, built twice from clean and compared
-#   (scripts/ci/build_audio.sh; its SHA-256 as a notice);
+# - the JVM unit tests (the app's and the ADB helpers': axross-adb-audio,
+#   axross-adb-mirror, axross-adb-display) and the debug APK;
+# - each helper's jar, built twice from clean and compared
+#   (scripts/ci/build_helper.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
 # - the APK: its contents, its permissions (no network) and the merged
 #   manifest's rules (scripts/ci/check_manifest.py);
@@ -36,7 +37,10 @@ annotate() { # level title message (message: newlines kept)
 # failure), read from the XML reports: the HTML report and the job log may be
 # out of reach.
 annotate_test_failures() {
-    python3 -I - android/app/build/test-results/testDebugUnitTest android/audio/build/test-results/testDebugUnitTest <<'PY' || true
+    python3 -I - android/app/build/test-results/testDebugUnitTest \
+        android/audio/build/test-results/testDebugUnitTest \
+        android/mirror/build/test-results/testDebugUnitTest \
+        android/display/build/test-results/testDebugUnitTest <<'PY' || true
 import glob, os, sys, xml.etree.ElementTree as ET
 n = 0
 for f in sorted(f for d in sys.argv[1:] for f in glob.glob(os.path.join(d, "*.xml"))):
@@ -81,7 +85,11 @@ fi
 
 gradle_run tests 1 testDebugUnitTest
 gradle_run apk 1 assembleDebug
-bash scripts/ci/build_audio.sh "${RUNNER_TEMP:-build}/audio"
+# the ADB helpers: each one's tests, its jar built twice from clean and
+# compared (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md)
+for helper in audio mirror display; do
+    bash scripts/ci/build_helper.sh "$helper" "${RUNNER_TEMP:-build}/$helper"
+done
 gradle_run lint 0 lintDebug
 LINT_XML=$(find android/app/build/reports -name 'lint-results-debug.xml' -print -quit)
 if [ -n "$LINT_XML" ]; then
@@ -108,9 +116,6 @@ if lines:
     print(f"::{level} title=lint ({', '.join(f'{n} {s}' for s, n in counts.items())})::{msg}")
 EOF
 fi
-# axross-adb-mirror, the fast mode's helper: its tests, its jar built twice
-# from clean and compared (docs/ADB-MIRROR.md)
-bash scripts/ci/build_mirror.sh "${RUNNER_TEMP:-build}/mirror"
 
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 ls -l "$APK"

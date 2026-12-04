@@ -268,3 +268,13 @@ itself returned).
   store. The text of a send is held in memory only while the companion,
   as the default SMS app, still has to store the sent message itself. The
   tokens are kept in memory while the service runs.
+
+## axross-adb-display (the screen off while mirrored)
+
+A helper run with `app_process` as the shell, not part of the app
+(docs/ADB-DISPLAY.md). It opens no socket, reads and writes no file but
+its own jar (deleted at once), and takes commands only on the stdin adbd
+gives the computer that started it. It can turn the phone's panel off and
+on - which the shell can do anyway - and nothing else. A guard process
+turns the display back on when the helper ends in any way while the
+display is off.

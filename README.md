@@ -34,6 +34,12 @@ phone (see [What is verified](#what-is-verified)).
 | Mark read, delete | only as the default SMS app (Android ignores other apps' writes): `not_default_sms_app` otherwise |
 | Backup | export of everything, streamed (optionally paced by the client's acks); restore of SMS, after the phone's user agreed on the phone, as the default SMS app |
 
+Beside the app, a release carries **axross-adb-display**
+(`axross-adb-display-<version>.jar`): a small helper axross-android-buddy
+runs with `app_process` while it mirrors the screen, to turn the phone's
+own display off and on again - also when the computer or the cable goes
+([docs/ADB-DISPLAY.md](docs/ADB-DISPLAY.md)). It is never installed.
+
 Later: sending MMS (`mms.send` answers `not_implemented`), restoring MMS,
 downloading MMS while the companion is the default SMS app, editing contacts.
 
@@ -66,7 +72,7 @@ screen takes no token).
 The phone shows "axross is connected" while a client is attached; the
 service stops by itself five minutes after the last one left. Release
 assets: `axross-android-companion-<version>.apk`, `axross-adb-audio-<version>.jar`,
-`axross-adb-mirror-<version>.jar`, `SHA256SUMS` (with provenance attestations) and `SHA256SUMS.sig`, the
+`axross-adb-mirror-<version>.jar`, `axross-adb-display-<version>.jar`, `SHA256SUMS` (with provenance attestations) and `SHA256SUMS.sig`, the
 Ed25519 signature of `SHA256SUMS` by the companion release key
 (`security/release-keys.txt`). **Updates come from the computer:** the
 companion has no internet permission and never fetches anything;
@@ -134,12 +140,13 @@ You need JDK 17, Gradle 8.14.x and the Android SDK (platform 36) with
 `ANDROID_HOME` set.
 
 ```sh
-gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures; the audio helper's)
+gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures; the ADB helpers')
 gradle -p android assembleDebug          # -> android/app/build/outputs/apk/debug/app-debug.apk
-bash scripts/ci/build_audio.sh           # -> build/audio/axross-adb-audio-<version>.jar (twice, compared)
+for h in audio mirror display; do        # each ADB helper: its tests, build/<h>/axross-adb-<h>-<version>.jar (twice, compared)
+  bash scripts/ci/build_helper.sh "$h"
+done
 python3 -I scripts/ci/check_protocol.py  # schema, fixtures and docs/PROTOCOL.md agree
 python3 -I scripts/ci/check_manifest.py  # permissions and exported components
-bash scripts/ci/build_mirror.sh          # the fast mode's helper: its tests, build/mirror/axross-adb-mirror-<version>.jar (twice, compared)
 bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   # an emulator
 ```
 
@@ -200,18 +207,19 @@ The steps:
    tag `vX.Y.Z` and push the tag.
 2. `release.yml` runs the whole CI first, builds and signs the APK,
    verifies the signature (and that it asks for no network permission),
-   builds `axross-adb-audio` and `axross-adb-mirror` each twice from clean
-   (the same bytes), writes `SHA256SUMS` over the APK and both jars (and
-   refuses any missing or other file), attests the provenance and makes a
+   builds the three ADB helpers' jars (`axross-adb-audio`,
+   `axross-adb-mirror`, `axross-adb-display`; `scripts/ci/build_helper.sh`)
+   each twice from clean (the same bytes), writes `SHA256SUMS` over the APK
+   and the three jars (and refuses any missing or other file), attests the provenance and makes a
    **draft** release with the files and `SHA256SUMS`.
 3. On your own machine, with the companion release key:
    `python3 scripts/sign_release.py release vX.Y.Z --key PATH/companion-release-key`
    downloads the draft's `SHA256SUMS`, checks every file of the draft
    against it, signs it and uploads `SHA256SUMS.sig`. Add `--publish` to
    publish the draft afterwards (or look at it and publish by hand).
-4. Pin the new APK's and both jars' SHA-256 in axross-android-buddy
-   (`buddy_companion::setup::PINNED`, `src/audio/helper.rs` and
-   `src/fastmode.rs` `PINNED`) and axross.
+4. Pin the new APK's and the three jars' SHA-256 in axross-android-buddy
+   (`buddy_companion::setup::PINNED`; `PINNED` in `src/audio/helper.rs`,
+   `src/fastmode.rs` and the display helper's module) and axross.
 
 Anyone can check a release: `python3 scripts/sign_release.py verify
 SHA256SUMS` (with `SHA256SUMS.sig` beside it), then `sha256sum -c SHA256SUMS`.

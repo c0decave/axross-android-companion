@@ -3,8 +3,9 @@
 ## 0.3.0 - unreleased
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are
-missing, RCS), axross-adb-audio, the phone audio's helper, and
-axross-adb-mirror, the screen helper of the buddy's ADB fast mode.
+missing, RCS) and three ADB helpers for axross-android-buddy:
+axross-adb-audio (the phone's sound), axross-adb-mirror (the ADB fast
+mode's screen) and axross-adb-display (the screen off while mirrored).
 
 ### Revision 5
 
@@ -91,6 +92,31 @@ all messages"). Also revision 5, also ignorable by a client of revision 4:
   docs/ADB-MIRROR.md. (The faster companion stream of the perf-stream
   work - adaptive bit rate, a latency clock, streamed touch - is not part
   of 0.3.0; the buddy uses those only where a companion offers them.)
+
+### axross-adb-display
+
+- **axross-adb-display**, the phone's screen off while axross-android-buddy
+  mirrors it (docs/ADB-DISPLAY.md): a small `app_process` helper, not an
+  app - a release asset `axross-adb-display-<version>.jar`, built twice
+  from clean and compared (`scripts/ci/build_helper.sh`), its SHA-256 in
+  `SHA256SUMS`. scrcpy's way per Android version (SurfaceControl;
+  DisplayControl on 14+). The display comes back when the live view ends,
+  the computer quits or crashes, or the cable goes - and, should the helper
+  itself die, through a guard process of its own (`setsid`, a pipe).
+  JVM unit tests for its arguments, lines, ways and guard.
+
+### The release
+
+- One script builds every ADB helper's jar (`scripts/ci/build_helper.sh
+  NAME`: its tests, two builds from clean, the same bytes; the old
+  `build_<name>.sh` call it), one matrix job of the release builds them;
+  the publish job refuses a missing or other file - the APK and the three
+  jars, all four in `SHA256SUMS`.
+- `SHA256SUMS` is signed with the companion release key
+  (`SHA256SUMS.sig`, `scripts/sign_release.py`, its public half in
+  `security/release-keys.txt`): axross-android-buddy and axross deliver the
+  companion's updates from the computer - the app keeps no internet
+  permission. No release is built while no key is pinned.
 
 ## 0.2.1 (2026-12-03)
 
