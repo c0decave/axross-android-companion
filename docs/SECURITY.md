@@ -90,6 +90,22 @@ each is enforced.
   most 10 s, 64 points, every point inside the display; `screen.stop` stops
   only the asking session's own stream.
 
+## The ADB fast mode's helper (axross-adb-mirror)
+
+Not the app: a helper the computer starts with `app_process` as the
+shell, which bypasses every switch and consent above (the companion's
+switches, Android's screen-capture dialog, the accessibility service) -
+so axross-android-buddy starts it only on its user's explicit choice,
+after a notice, and never on its own. It accepts one client of uid 0 or
+2000 on an abstract socket with a random name, deletes its own jar at its
+start, logs nothing about the screen or input (stdout: READY/ERROR only;
+stderr: short "what failed" lines with a class name, never a message),
+and exits when the connection ends. Its virtual display is not a secure
+one: windows with FLAG_SECURE stay black, as in the companion's stream.
+The jar is built reproducibly in CI; buddy checks its pinned SHA-256
+before every push and again on the phone. Details:
+[ADB-MIRROR.md](ADB-MIRROR.md).
+
 ## Messenger apps (revision 4)
 
 - **Three more switches, off by default:** "clipboard_read" (the computer

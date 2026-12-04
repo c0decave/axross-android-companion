@@ -3,7 +3,8 @@
 ## 0.3.0 - unreleased
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are
-missing, RCS), and axross-adb-audio, the phone audio's helper.
+missing, RCS), axross-adb-audio, the phone audio's helper, and
+axross-adb-mirror, the screen helper of the buddy's ADB fast mode.
 
 ### Revision 5
 
@@ -76,6 +77,20 @@ all messages"). Also revision 5, also ignorable by a client of revision 4:
   nothing kept or logged. The arguments, the wire (byte vectors shared
   with the buddy) and the send queue are unit-tested on the JVM;
   docs/ADB-AUDIO.md.
+
+### axross-adb-mirror
+
+- **axross-adb-mirror**, the screen helper for axross-android-buddy
+  0.2.0's ADB fast mode (an opt-in of its live view): a small jar from
+  `android/mirror`, released beside the APK as
+  `axross-adb-mirror-<version>.jar` (built twice from clean in CI, the
+  same bytes; its SHA-256 in `SHA256SUMS`). The buddy starts it over ADB
+  with `app_process` as the shell, as scrcpy does - nothing is installed,
+  the app is not involved; it encodes the screen as H.264 and takes touch
+  and keys over a random abstract socket only the shell may connect to.
+  docs/ADB-MIRROR.md. (The faster companion stream of the perf-stream
+  work - adaptive bit rate, a latency clock, streamed touch - is not part
+  of 0.3.0; the buddy uses those only where a companion offers them.)
 
 ## 0.2.1 (2026-12-03)
 

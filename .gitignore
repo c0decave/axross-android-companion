@@ -3,6 +3,7 @@
 /android/build/
 /android/app/build/
 /android/audio/build/
+/android/mirror/build/
 /android/local.properties
 /android/.idea/
 *.iml

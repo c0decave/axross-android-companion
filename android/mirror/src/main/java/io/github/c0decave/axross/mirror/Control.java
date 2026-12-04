@@ -1,0 +1,273 @@
+package io.github.c0decave.axross.mirror;
+
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * One control message from the computer (docs/ADB-MIRROR.md, "Wire"):
+ *
+ * <pre>
+ * u8 type | u16 length | payload[length]   (big-endian)
+ * </pre>
+ *
+ * Every length and value is checked; anything else is a {@link
+ * ProtocolError} (the helper then says BYE "protocol" and ends). Plain Java
+ * (unit-tested on the JVM against the byte vectors).
+ */
+public final class Control {
+    public static final int TOUCH = 0x01;
+    public static final int KEY = 0x02;
+    public static final int TEXT = 0x03;
+    public static final int SCROLL = 0x04;
+    public static final int KEYFRAME = 0x05;
+    public static final int BITRATE = 0x06;
+    public static final int MAXSIZE = 0x07;
+    public static final int PING = 0x08;
+    public static final int BYE = 0x09;
+
+    /** TOUCH's actions. */
+    public static final int TOUCH_DOWN = 0;
+    public static final int TOUCH_UP = 1;
+    public static final int TOUCH_MOVE = 2;
+    public static final int TOUCH_CANCEL = 3;
+    /** Pointer ids 0..9. */
+    public static final int MAX_POINTERS = 10;
+    /** KEY's actions. */
+    public static final int KEY_DOWN = 0;
+    public static final int KEY_UP = 1;
+    public static final int MAX_KEYCODE = 0xffff;
+    public static final int MAX_TEXT = 4096;
+
+    /** A message that breaks the rules: the session ends. */
+    public static final class ProtocolError extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        ProtocolError(String what) {
+            super(what);
+        }
+    }
+
+    public final int type;
+    /** TOUCH: action, pointer id; KEY: action. */
+    public final int action;
+    public final int pointer;
+    /** TOUCH, SCROLL: fractions of the display (0..65535). */
+    public final int x;
+    public final int y;
+    /** TOUCH: 0..65535 (65535 = 1.0). */
+    public final int pressure;
+    /** KEY. */
+    public final int keycode;
+    public final int repeat;
+    public final int metaState;
+    /** TEXT. */
+    public final String text;
+    /** SCROLL: the amounts times 128. */
+    public final int hScroll;
+    public final int vScroll;
+    /** BITRATE: bits per second; MAXSIZE: the longer side (0: the display's). */
+    public final int value;
+    /** PING. */
+    public final long ping;
+
+    private Control(int type, int action, int pointer, int x, int y, int pressure, int keycode, int repeat,
+            int metaState, String text, int hScroll, int vScroll, int value, long ping) {
+        this.type = type;
+        this.action = action;
+        this.pointer = pointer;
+        this.x = x;
+        this.y = y;
+        this.pressure = pressure;
+        this.keycode = keycode;
+        this.repeat = repeat;
+        this.metaState = metaState;
+        this.text = text;
+        this.hScroll = hScroll;
+        this.vScroll = vScroll;
+        this.value = value;
+        this.ping = ping;
+    }
+
+    private static Control simple(int type) {
+        return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0);
+    }
+
+    /**
+     * The next message, or null at the end of the stream before one began
+     * (the computer closed the connection).
+     *
+     * @throws EOFException when the stream ends inside a message
+     */
+    public static Control read(DataInputStream in) throws IOException, ProtocolError {
+        int type = in.read();
+        if (type < 0) {
+            return null;
+        }
+        int length = in.readUnsignedShort();
+        byte[] payload = new byte[length];
+        in.readFully(payload);
+        return decode(type, payload);
+    }
+
+    /** One message from its type and payload. */
+    public static Control decode(int type, byte[] p) throws ProtocolError {
+        ByteBuffer b = ByteBuffer.wrap(p);
+        switch (type) {
+            case TOUCH: {
+                length(p, 8);
+                int action = b.get() & 0xff;
+                int pointer = b.get() & 0xff;
+                if (action > TOUCH_CANCEL) {
+                    throw new ProtocolError("touch action");
+                }
+                if (pointer >= MAX_POINTERS) {
+                    throw new ProtocolError("pointer id");
+                }
+                int x = b.getShort() & 0xffff;
+                int y = b.getShort() & 0xffff;
+                int pressure = b.getShort() & 0xffff;
+                return new Control(type, action, pointer, x, y, pressure, 0, 0, 0, null, 0, 0, 0, 0);
+            }
+            case KEY: {
+                length(p, 13);
+                int action = b.get() & 0xff;
+                long keycode = b.getInt() & 0xffffffffL;
+                long repeat = b.getInt() & 0xffffffffL;
+                int meta = b.getInt();
+                if (action > KEY_UP) {
+                    throw new ProtocolError("key action");
+                }
+                if (keycode > MAX_KEYCODE) {
+                    throw new ProtocolError("keycode");
+                }
+                if (repeat > Integer.MAX_VALUE) {
+                    throw new ProtocolError("repeat");
+                }
+                return new Control(type, action, 0, 0, 0, 0, (int) keycode, (int) repeat, meta, null, 0, 0, 0, 0);
+            }
+            case TEXT: {
+                if (p.length > MAX_TEXT) {
+                    throw new ProtocolError("text too long");
+                }
+                String text;
+                try {
+                    text = StandardCharsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(b)
+                            .toString();
+                } catch (CharacterCodingException e) {
+                    throw new ProtocolError("text is not UTF-8");
+                }
+                return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, text, 0, 0, 0, 0);
+            }
+            case SCROLL: {
+                length(p, 8);
+                int x = b.getShort() & 0xffff;
+                int y = b.getShort() & 0xffff;
+                int h = b.getShort();
+                int v = b.getShort();
+                return new Control(type, 0, 0, x, y, 0, 0, 0, 0, null, h, v, 0, 0);
+            }
+            case KEYFRAME:
+            case BYE:
+                length(p, 0);
+                return simple(type);
+            case BITRATE: {
+                length(p, 4);
+                long rate = b.getInt() & 0xffffffffL;
+                if (rate < Args.MIN_BIT_RATE || rate > Args.MAX_BIT_RATE) {
+                    throw new ProtocolError("bit rate");
+                }
+                return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, (int) rate, 0);
+            }
+            case MAXSIZE: {
+                length(p, 2);
+                int size = b.getShort() & 0xffff;
+                if (size != 0 && (size < 320 || size > 4096)) {
+                    throw new ProtocolError("max size");
+                }
+                return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, size, 0);
+            }
+            case PING:
+                length(p, 8);
+                return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, b.getLong());
+            default:
+                throw new ProtocolError("unknown type");
+        }
+    }
+
+    private static void length(byte[] p, int want) throws ProtocolError {
+        if (p.length != want) {
+            throw new ProtocolError("length");
+        }
+    }
+
+    // -- encoders: what the computer sends (the tests, and the docs' vectors) ----------------
+
+    public static byte[] encode(int type, byte[] payload) {
+        if (payload.length > 0xffff) {
+            throw new IllegalArgumentException("payload too large");
+        }
+        byte[] out = new byte[3 + payload.length];
+        out[0] = (byte) type;
+        Packets.putU16(out, 1, payload.length);
+        System.arraycopy(payload, 0, out, 3, payload.length);
+        return out;
+    }
+
+    public static byte[] touch(int action, int pointer, int x, int y, int pressure) {
+        byte[] p = new byte[8];
+        p[0] = (byte) action;
+        p[1] = (byte) pointer;
+        Packets.putU16(p, 2, x);
+        Packets.putU16(p, 4, y);
+        Packets.putU16(p, 6, pressure);
+        return encode(TOUCH, p);
+    }
+
+    public static byte[] key(int action, long keycode, long repeat, long metaState) {
+        byte[] p = new byte[13];
+        p[0] = (byte) action;
+        Packets.putU32(p, 1, keycode);
+        Packets.putU32(p, 5, repeat);
+        Packets.putU32(p, 9, metaState);
+        return encode(KEY, p);
+    }
+
+    public static byte[] text(String text) {
+        return encode(TEXT, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static byte[] scroll(int x, int y, int h, int v) {
+        byte[] p = new byte[8];
+        Packets.putU16(p, 0, x);
+        Packets.putU16(p, 2, y);
+        Packets.putU16(p, 4, h);
+        Packets.putU16(p, 6, v);
+        return encode(SCROLL, p);
+    }
+
+    public static byte[] bitRate(long bitsPerSecond) {
+        byte[] p = new byte[4];
+        Packets.putU32(p, 0, bitsPerSecond);
+        return encode(BITRATE, p);
+    }
+
+    public static byte[] maxSize(int size) {
+        byte[] p = new byte[2];
+        Packets.putU16(p, 0, size);
+        return encode(MAXSIZE, p);
+    }
+
+    public static byte[] ping(long value) {
+        byte[] p = new byte[8];
+        Packets.putU64(p, 0, value);
+        return encode(PING, p);
+    }
+}

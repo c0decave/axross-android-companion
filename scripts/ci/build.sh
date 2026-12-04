@@ -108,6 +108,9 @@ if lines:
     print(f"::{level} title=lint ({', '.join(f'{n} {s}' for s, n in counts.items())})::{msg}")
 EOF
 fi
+# axross-adb-mirror, the fast mode's helper: its tests, its jar built twice
+# from clean and compared (docs/ADB-MIRROR.md)
+bash scripts/ci/build_mirror.sh "${RUNNER_TEMP:-build}/mirror"
 
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 ls -l "$APK"

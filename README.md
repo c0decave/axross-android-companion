@@ -66,7 +66,7 @@ screen takes no token).
 The phone shows "axross is connected" while a client is attached; the
 service stops by itself five minutes after the last one left. Release
 assets: `axross-android-companion-<version>.apk`, `axross-adb-audio-<version>.jar`,
-`SHA256SUMS` (with provenance attestations) and `SHA256SUMS.sig`, the
+`axross-adb-mirror-<version>.jar`, `SHA256SUMS` (with provenance attestations) and `SHA256SUMS.sig`, the
 Ed25519 signature of `SHA256SUMS` by the companion release key
 (`security/release-keys.txt`). **Updates come from the computer:** the
 companion has no internet permission and never fetches anything;
@@ -139,6 +139,7 @@ gradle -p android assembleDebug          # -> android/app/build/outputs/apk/debu
 bash scripts/ci/build_audio.sh           # -> build/audio/axross-adb-audio-<version>.jar (twice, compared)
 python3 -I scripts/ci/check_protocol.py  # schema, fixtures and docs/PROTOCOL.md agree
 python3 -I scripts/ci/check_manifest.py  # permissions and exported components
+bash scripts/ci/build_mirror.sh          # the fast mode's helper: its tests, build/mirror/axross-adb-mirror-<version>.jar (twice, compared)
 bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   # an emulator
 ```
 
@@ -199,16 +200,18 @@ The steps:
    tag `vX.Y.Z` and push the tag.
 2. `release.yml` runs the whole CI first, builds and signs the APK,
    verifies the signature (and that it asks for no network permission),
-   builds `axross-adb-audio` twice from clean (the same bytes), writes
-   `SHA256SUMS` over both, attests the provenance and makes a **draft**
-   release with the files and `SHA256SUMS`.
+   builds `axross-adb-audio` and `axross-adb-mirror` each twice from clean
+   (the same bytes), writes `SHA256SUMS` over the APK and both jars (and
+   refuses any missing or other file), attests the provenance and makes a
+   **draft** release with the files and `SHA256SUMS`.
 3. On your own machine, with the companion release key:
    `python3 scripts/sign_release.py release vX.Y.Z --key PATH/companion-release-key`
    downloads the draft's `SHA256SUMS`, checks every file of the draft
    against it, signs it and uploads `SHA256SUMS.sig`. Add `--publish` to
    publish the draft afterwards (or look at it and publish by hand).
-4. Pin the new APK's and jar's SHA-256 in axross-android-buddy
-   (`buddy_companion::setup::PINNED`, `src/audio/helper.rs`) and axross.
+4. Pin the new APK's and both jars' SHA-256 in axross-android-buddy
+   (`buddy_companion::setup::PINNED`, `src/audio/helper.rs` and
+   `src/fastmode.rs` `PINNED`) and axross.
 
 Anyone can check a release: `python3 scripts/sign_release.py verify
 SHA256SUMS` (with `SHA256SUMS.sig` beside it), then `sha256sum -c SHA256SUMS`.
@@ -222,7 +225,8 @@ SHA256SUMS` (with `SHA256SUMS.sig` beside it), then `sha256sum -c SHA256SUMS`.
    `scripts/ci/check_protocol.py`, `scripts/ci/check_manifest.py`.
 2. **build** - the JVM unit tests, the debug APK, lint (reported), the
    merged manifest's rules and the APK's permissions (`aapt2 dump
-   permissions`: no INTERNET).
+   permissions`: no INTERNET), axross-adb-mirror's tests and its jar built
+   twice from clean and compared (its SHA-256 as a notice).
 3. **smoke** - the APK in an emulator (`scripts/smoke_test.sh`): `pm grant`,
    `am start-foreground-service --es token`, `adb forward`, the reference
    client: the handshake (hello and auth), status, SIMs, contacts, threads,
@@ -241,6 +245,22 @@ Gradle's own dependencies (the Android Gradle Plugin's tree from Google's
 Maven repository, JUnit from Maven Central) are verified by SHA-256
 (`android/gradle/verification-metadata.xml`, docs/ARCHITECTURE.md, "Supply
 chain"). The APK itself contains only this repository's classes.
+
+## The ADB fast mode's helper
+
+`axross-adb-mirror` (from `android/mirror`; since 0.3.0 a release asset
+beside the APK, `axross-adb-mirror-<version>.jar`, in `SHA256SUMS`) is
+not part of the app: axross-android-buddy starts it over ADB with
+`app_process` as the shell for its **fast mode** - the screen through
+MediaCodec's H.264 at up to 60 pictures a second, input through Android's
+InputManager - only when its user chooses that mode on the computer,
+after a notice. With the shell's rights it bypasses the companion's
+switches and Android's screen-capture consent; protected (FLAG_SECURE)
+windows stay black. It takes one client of the shell's uid on a random
+abstract socket, deletes its jar at its start, logs nothing about the
+screen or input and exits with its connection. The jar is built twice
+from clean in CI (the same bytes); the buddy pins its SHA-256 and checks
+it before every push. Details: [docs/ADB-MIRROR.md](docs/ADB-MIRROR.md).
 
 ## What is verified
 
