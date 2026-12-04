@@ -52,6 +52,12 @@ android/app/src/main/java/io/github/c0decave/axross/companion/
   ControlService     the accessibility service: gestures, global actions,
                      text into the focused field
 android/app/src/test/...   JVM unit tests, also against protocol/fixtures
+android/mirror/      axross-adb-mirror (docs/ADB-MIRROR.md): the ADB fast
+                     mode's helper for app_process - not part of the app.
+                     Plain Java (tested on the JVM): Args, Packets, Control,
+                     Pointers, SendQueue, Sizes; Android (by reflection):
+                     Main, Mirror, Capture, VideoEncoder, Injector,
+                     Workarounds
 protocol/            schema and fixtures (shared with axross)
 scripts/             check_pins.py, smoke_test.sh, ci/ (the reference client,
                      the protocol and manifest checks)
@@ -193,10 +199,19 @@ read), and the screens say that MMS are not received meanwhile.
 | minSdk | 26 | startForegroundService, notification channels, adaptive icons |
 | JUnit | 4.13.2 | tests only |
 
+**The ADB fast mode is a separate program (companion 0.3.0).** The
+helper in `android/mirror` runs as the shell, not in the app: it needs no
+consent dialog and no accessibility service, and for that reason it is
+never started by the companion and never by the buddy on its own
+(docs/ADB-MIRROR.md, "Security model"). It is a Gradle application module
+only to get a dex; the release jar is made from that dex by
+`scripts/ci/helper_jar.py` so that it is byte-for-byte reproducible
+(`scripts/ci/build_mirror.sh` builds it twice and compares).
+
 ## CI
 
 The workflows only set up and call scripts: the build job's work is in
-`scripts/ci/build.sh`, the smoke test's in `scripts/smoke_test.sh`, the
+`scripts/ci/build.sh` (with `scripts/ci/build_mirror.sh`), the smoke test's in `scripts/smoke_test.sh`, the
 release's check of the signed APK in `scripts/ci/verify_release.sh`
 (changing those needs no change of `.github/`). They write what matters as
 annotations (lint's findings, the app's log and the telephony side of the
