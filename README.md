@@ -219,7 +219,7 @@ The steps:
    publish the draft afterwards (or look at it and publish by hand).
 4. Pin the new APK's and the three jars' SHA-256 in axross-android-buddy
    (`buddy_companion::setup::PINNED`; `PINNED` in `src/audio/helper.rs`,
-   `src/fastmode.rs` and the display helper's module) and axross.
+   `src/fastmode.rs` and `src/display.rs`) and axross.
 
 Anyone can check a release: `python3 scripts/sign_release.py verify
 SHA256SUMS` (with `SHA256SUMS.sig` beside it), then `sha256sum -c SHA256SUMS`.
