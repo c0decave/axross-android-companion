@@ -29,6 +29,7 @@ import java.util.concurrent.ScheduledExecutorService;
 final class Backend implements Session.Handler {
     private final CompanionService service;
     private final Contacts contacts;
+    private final Calls calls;
     private final SmsStore store;
     private final Sender sender;
     private final Watcher watcher;
@@ -41,6 +42,7 @@ final class Backend implements Session.Handler {
     Backend(CompanionService service) {
         this.service = service;
         this.contacts = new Contacts(service);
+        this.calls = new Calls(service);
         this.store = new SmsStore(service, contacts);
         this.sender = new Sender(service);
         this.watcher = new Watcher(service, this);
@@ -238,6 +240,11 @@ final class Backend implements Session.Handler {
             case "contacts.list": {
                 Requests.Page p = (Requests.Page) v;
                 call.ok(contacts.list(p.offset, p.limit));
+                return;
+            }
+            case "calls.list": {
+                Requests.Page p = (Requests.Page) v;
+                call.ok(calls.list(p.offset, p.limit));
                 return;
             }
             case "contacts.photo": {

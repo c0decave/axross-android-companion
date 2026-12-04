@@ -305,6 +305,9 @@ public final class Requests {
                         p.optLong("before", 0, 0, Params.MAX_ID));
             case "contacts.list":
                 return new Page(p.optInt("offset", 0, 0, 10_000_000), p.optInt("limit", 500, 1, 1000));
+            case "calls.list":
+                return new Page(p.optInt("offset", 0, 0, 10_000_000),
+                        p.optInt("limit", CallRows.MAX_LIMIT, 1, CallRows.MAX_LIMIT));
             case "contacts.photo":
                 return new ContactPhoto(p.reqId("contact_id"), "full".equals(p.optEnum("size", "thumb", "thumb", "full")));
             case "threads.list":

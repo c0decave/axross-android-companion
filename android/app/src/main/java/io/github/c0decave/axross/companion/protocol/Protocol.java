@@ -78,7 +78,9 @@ public final class Protocol {
             "telephony.info",
             // revision 5: what the message store has and what of it can be
             // read (counts only); the kept copy of the SMS apps' chats
-            "messages.stats", "chats"));
+            "messages.stats", "chats",
+            // revision 5: the call log, read only - needs READ_CALL_LOG
+            "calls.list"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
@@ -103,7 +105,7 @@ public final class Protocol {
     /** The permissions hello and status report, by their short names. */
     public static final List<String> PERMISSIONS = Collections.unmodifiableList(Arrays.asList(
             "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "READ_PHONE_STATE",
-            "POST_NOTIFICATIONS"));
+            "POST_NOTIFICATIONS", "READ_CALL_LOG"));
 
     private Protocol() {
     }

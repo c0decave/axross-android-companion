@@ -31,6 +31,8 @@ PERMISSIONS = {
     "android.permission.SEND_SMS",
     "android.permission.RECEIVE_SMS",
     "android.permission.READ_CONTACTS",
+    # revision 5: calls.list, the call log read only
+    "android.permission.READ_CALL_LOG",
     "android.permission.READ_PHONE_STATE",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.FOREGROUND_SERVICE",

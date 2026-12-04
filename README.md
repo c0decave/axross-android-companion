@@ -24,6 +24,7 @@ phone (see [What is verified](#what-is-verified)).
 | | |
 |---|---|
 | Contacts | names, numbers (with types), photos (`contacts.list`, `contacts.photo`) |
+| Call log | read only: number, name, kind, date, duration, SIM slot (`calls.list`; READ_CALL_LOG) |
 | SIMs | the active subscriptions, which one is the default for SMS |
 | Conversations | threads with contact names, last message, unread count; a thread's SMS and MMS, newest first, paged; search; one message. Messages whose thread_id names no thread are listed as threads of their own (`"orphan": true`) |
 | What can't be read, and why | `messages.stats` (revision 5): counts of SMS by type, MMS by box and type, threads, orphans, and how many messages the provider keeps from the companion - counts only. As an app that is not the default SMS app the companion gets Android's restricted views (since Android 6): only sent and received SMS, only sent and received, downloaded MMS - never drafts, the outbox, failed or queued messages, or MMS not downloaded yet; since Android 14 also only the SIMs of the companion's own user/profile. RCS chats are not in Android's store at all: Google Messages keeps them in its own database |
@@ -47,7 +48,7 @@ downloading MMS while the companion is the default SMS app, editing contacts.
 
 ```sh
 adb install -r axross-android-companion-0.1.3.apk
-for p in READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS READ_PHONE_STATE POST_NOTIFICATIONS; do
+for p in READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS READ_PHONE_STATE READ_CALL_LOG POST_NOTIFICATIONS; do
   adb shell pm grant io.github.c0decave.axross.companion android.permission.$p
 done
 TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
@@ -88,11 +89,12 @@ the signature and the checksum, and install it over ADB.
 | RECEIVE_SMS | `SMS_RECEIVED` (new messages at once) | yes¹ |
 | READ_CONTACTS | contacts, names in threads | yes |
 | READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM, the radio's state (`telephony.info`) | yes |
+| READ_CALL_LOG | the call log (`calls.list`, read only) | yes¹ |
 | POST_NOTIFICATIONS (Android 13+) | the "connected" notification, the restore question | yes |
 | FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC | the listening service | install-time, nothing to grant |
 | **The default SMS app role** | delete, mark read, restore | **no - always the user's tap on the phone** |
 
-¹ SMS permissions are "hard restricted" since Android 10: they can be
+¹ SMS and call-log permissions are "hard restricted" since Android 10: they can be
 granted only to an app whose installer allowed them. `adb install` (and
 `pm install`) allows them unless `--restrict-permissions` is given; an APK
 installed from a browser or a file manager cannot get them by `pm grant`.

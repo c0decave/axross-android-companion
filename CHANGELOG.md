@@ -3,7 +3,7 @@
 ## 0.3.0 - unreleased
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are
-missing, RCS) and three ADB helpers for axross-android-buddy:
+missing, RCS, the call log) and three ADB helpers for axross-android-buddy:
 axross-adb-audio (the phone's sound), axross-adb-mirror (the ADB fast
 mode's screen) and axross-adb-display (the screen off while mirrored).
 
@@ -61,6 +61,15 @@ all messages"). Also revision 5, also ignorable by a client of revision 4:
   an MMS text part stored in a file is decoded in its own charset (CM-L4,
   `Charsets`); Molly, Element X and Threema Work can be mirrored (MR-L5);
   the README says what the restricted views leave out (CI-1).
+- **The call log**, read only, for axross-android-buddy's Backup tab:
+  `calls.list` (protocol 2 revision 5, capability `calls.list`;
+  docs/PROTOCOL.md). A new permission, READ_CALL_LOG, asked for in the app
+  with the others and reported in `hello`'s and `status`'s `permissions`;
+  without it the method answers `permission_denied`. The phone account's
+  id (often the SIM's ICCID) never leaves the phone - a call carries a
+  label of the answer's making and, with READ_PHONE_STATE, the SIM slot; a
+  withheld number is sent empty. JVM tests: CallRowsTest; the request
+  fixtures and the schema have the method.
 
 ### axross-adb-audio
 

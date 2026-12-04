@@ -397,8 +397,16 @@ class Smoke:
         self.report["next_id"] = first
         self.report["dropped_through"] = sends.get("dropped_through")
         perms = hello.get("permissions", {})
-        for p in ("READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "READ_PHONE_STATE"):
+        for p in ("READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "READ_PHONE_STATE",
+                  "READ_CALL_LOG"):
             self.check(perms.get(p) is True, f"{p} granted (pm grant)")
+        # revision 5: the call log, read only (an emulator's may be empty)
+        if "calls.list" in hello.get("capabilities", []):
+            calls = conn.call("calls.list", {"limit": 5})
+            self.check(isinstance(calls.get("calls"), list) and isinstance(calls.get("total"), int)
+                       and "next_offset" in calls, "calls.list answers a page")
+            self.check(all("account" in c and "sim_slot" in c for c in calls.get("calls", [])),
+                       "calls.list: each call with its account label and SIM slot")
 
         status = conn.call("status")
         self.check(isinstance(status.get("default_sms_app"), bool), "status")
