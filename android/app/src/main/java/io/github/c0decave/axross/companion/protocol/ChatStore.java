@@ -207,11 +207,11 @@ public final class ChatStore {
     }
 
     /** A store read back; anything malformed is skipped (an empty store at worst). */
-    public static ChatStore fromJson(String text, long now) {
+    public static ChatStore fromJson(String json, long now) {
         ChatStore s = new ChatStore();
         Map<String, Object> m;
         try {
-            m = Json.parseObject(text);
+            m = Json.parseObject(json);
         } catch (Json.ParseException | RuntimeException e) {
             return s;
         }
