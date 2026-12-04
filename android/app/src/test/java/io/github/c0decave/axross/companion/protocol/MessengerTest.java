@@ -53,7 +53,7 @@ public class MessengerTest {
         assertEquals("clipboard_read", Messenger.optIn("clipboard.get"));
         assertEquals("notifications", Messenger.optIn("notification.reply"));
         assertTrue(Protocol.OPTINS.containsAll(Arrays.asList("clipboard_read", "share", "notifications")));
-        assertEquals(4, Protocol.REVISION);
+        assertTrue(Protocol.REVISION >= 4);
         assertTrue(Protocol.CAPABILITIES.containsAll(Arrays.asList(
                 "input.focus", "clipboard.get", "window.foreground", "share", "notifications")));
         assertTrue(Protocol.SUBSCRIBABLE.contains("notification.posted"));
@@ -166,5 +166,28 @@ public class MessengerTest {
         for (String yes : new String[] {"Anna Schmidt", "Mama", "Michael", "May", "Doris", "Familie"}) {
             assertFalse(yes, Messenger.notATitle(yes));
         }
+    }
+
+    /** Review CM-L1: the mirror forgets once no authenticated session listens. */
+    @Test
+    public void theMirrorIsKeptOnlyWhileSomeoneListens() {
+        java.util.List<boolean[]> none = new java.util.ArrayList<>();
+        assertFalse(Messenger.anyListening(none));
+        none.add(new boolean[] {true, false});
+        assertFalse(Messenger.anyListening(none));
+        // (subscribed but not authenticated: not listening)
+        none.add(new boolean[] {false, true});
+        assertFalse(Messenger.anyListening(none));
+        none.add(new boolean[] {true, true});
+        assertTrue(Messenger.anyListening(none));
+    }
+
+    /** Review MR-L5: Molly, Element X and Threema Work can be mirrored. */
+    @Test
+    public void moreMessengersAreOffered() {
+        assertTrue(Messenger.KNOWN.containsAll(Arrays.asList("im.molly.app", "io.element.android.x",
+                "ch.threema.app.work")));
+        assertTrue(Protocol.OPTINS.contains("chat_copy"));
+        assertTrue(Protocol.CAPABILITIES.containsAll(Arrays.asList("messages.stats", "chats")));
     }
 }

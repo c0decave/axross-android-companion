@@ -307,6 +307,20 @@ public final class Messenger {
         return t.substring(0, end);
     }
 
+    /**
+     * Whether anyone listens to the mirror: an authenticated session
+     * subscribed ({@code {authenticated, subscribed}} per session). None
+     * left: the mirror forgets what it kept (review CM-L1).
+     */
+    public static boolean anyListening(List<boolean[]> sessions) {
+        for (boolean[] s : sessions) {
+            if (s.length == 2 && s[0] && s[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Whether a notification of {@code pkg} is mirrored: on the user's list only. */
     public static boolean mirrored(String pkg, Collection<String> allowed) {
         return pkg != null && allowed != null && allowed.contains(pkg);
@@ -327,7 +341,9 @@ public final class Messenger {
     public static final List<String> KNOWN = java.util.Collections.unmodifiableList(java.util.Arrays.asList(
             "com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms", "org.telegram.messenger",
             "org.telegram.messenger.web", "ch.threema.app", "ch.threema.app.libre", "im.vector.app",
-            "com.google.android.apps.messaging", "com.samsung.android.messaging"));
+            "com.google.android.apps.messaging", "com.samsung.android.messaging",
+            // (review MR-L5: Molly, Element X, Threema Work)
+            "im.molly.app", "io.element.android.x", "ch.threema.app.work"));
 
     /** The allow list as stored (comma-separated), only known-shaped names. */
     public static List<String> allowList(String stored) {

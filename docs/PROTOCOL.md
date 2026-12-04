@@ -47,6 +47,12 @@ accessibility service - each behind a switch on the phone that only the
 phone's user can turn on, and with a notification while it is on
 (section 11).
 
+Revision 4 (companion 0.2.0) adds messenger apps on the computer (section
+12). Revision 5 (companion 0.2.1) adds what a client of revision 4 can
+ignore: `telephony.info`, the radio's state per active SIM - operator,
+network types, roaming, the SIM's state and the signal - with
+READ_PHONE_STATE only, never an identifier (section 7).
+
 ## 1. Transport
 
 - The companion listens on the **abstract** Unix domain socket
@@ -333,9 +339,14 @@ connection, or the companion closes it (`handshake_timeout`).
 ```
 
 - `role`: `from`, `to`, `cc`, `bcc`. `text`: the `text/plain` parts joined
-  by newlines (empty string if none). `attachments`: the parts other than
+  by newlines (empty string if none; a part stored in a file is decoded in
+  its own `chset`). `attachments`: the parts other than
   `text/plain` and `application/smil`, without their data (`mms.parts`,
   `mms.part_data`).
+- `m_type` (revision 5): 128 sent, 132 received, 130 an MMS not
+  downloaded yet (only the default SMS app sees those: Android's restricted
+  view leaves them out). Delivery and read reports (m_type 134, 136), which
+  Android keeps in the same table, are not listed (revision 5).
 
 ### Cursor
 
@@ -356,6 +367,14 @@ descending.
 
 `contact_id` and `name` are null when no contact matches or `READ_CONTACTS`
 is not granted. `snippet` may be null.
+
+Revision 5: when the thread's canonical addresses can't be read (a vendor's
+provider; since Android 14 those of a SIM not associated with the
+companion's user), the recipients are the address of the thread's newest
+message and the thread has `"recipients_from": "messages"`. A thread with
+`"orphan": true` is not in Android's threads table: its messages carry a
+`thread_id` that names no thread (an app that wrote its own thread id -
+the provider keeps a given one); `messages.list` reads it as any thread.
 
 ### Contact
 
@@ -394,6 +413,124 @@ runtime permission; without it the answer is `permission_denied`.
 
 `{}` → `{"subscriptions": [Subscription...], "default_sms_sub_id": int}`
 (`-1` when there is no default). An empty list on a phone without a SIM.
+
+### `telephony.info` (needs READ_PHONE_STATE; revision 5)
+
+`{}` → the radio's state for each active SIM, as Android's TelephonyManager
+gives it to an app with READ_PHONE_STATE and **no location permission**
+(the companion has none and asks for none):
+
+```json
+{"subscriptions": [
+   {"sub_id": 1, "slot_index": 0, "operator_name": "Telekom.de",
+    "operator_numeric": "26201", "sim_state": "ready", "roaming": false,
+    "data_network_type": "lte", "voice_network_type": "lte",
+    "override_network_type": null,
+    "signal": {"level": 3,
+               "lte": {"rsrp": -96, "rsrq": -11, "rssnr": 14, "rssi": -65},
+               "nr": {"ss_rsrp": -92, "ss_rsrq": -11, "ss_sinr": 17,
+                      "csi_rsrp": null, "csi_rsrq": null, "csi_sinr": null},
+               "gsm": null, "wcdma": null}}],
+ "cells": null, "cells_reason": "no_location_permission"}
+```
+
+- `operator_name` / `operator_numeric`: the registered network
+  (`getNetworkOperatorName`, `getNetworkOperator` - MCC and MNC, 5 or 6
+  digits, else null); null when not registered.
+- `sim_state`: `absent`, `pin_required`, `puk_required`, `network_locked`,
+  `ready`, `not_ready`, `perm_disabled`, `card_io_error`,
+  `card_restricted` or `unknown`.
+- `data_network_type`, `voice_network_type`: `gprs`, `edge`, `umts`,
+  `cdma`, `evdo_0`, `evdo_a`, `1xrtt`, `hsdpa`, `hsupa`, `hspa`, `iden`,
+  `evdo_b`, `lte`, `ehrpd`, `hspap`, `gsm`, `td_scdma`, `iwlan`,
+  `lte_ca`, `nr` or `unknown` (a client treats any other as `unknown`).
+- `override_network_type`: reserved (5G NSA as the status bar shows it
+  needs a listener); null in this revision.
+- `signal`: null below Android 9. `level` is Android's 0-4; the per-RAT
+  objects (Android 10+) are null when that RAT has no measurement, and a
+  value Android does not have, or one outside the measurement's range, is
+  null. dBm: `rsrp`, `rssi`, `ss_rsrp`, `csi_rsrp`, `rscp`; dB: `rsrq`,
+  `rssnr`, `ss_rsrq`, `ss_sinr`, `csi_rsrq`, `csi_sinr`, `ecno`.
+- `cells` is always null with `cells_reason` `no_location_permission`:
+  cell identities (cell ids, TAC, PCI, ARFCN) need the location
+  permission.
+- Never in the answer: the IMSI, the ICCID, the IMEI, a phone number.
+
+A companion before revision 5 answers `unknown_method`; a client checks
+the capability `telephony.info` first.
+
+### `messages.stats` (needs READ_SMS; revision 5)
+
+`{}` → counts of the phone's message store and of what the companion may
+read of it, and why the rest is not readable - **counts only**, never a
+text, number or name (capability `messages.stats`):
+
+```json
+{"android": {"sdk_int": 35, "release": "15"},
+ "default_sms_app": false, "default_sms_package": "com.google.android.apps.messaging",
+ "restricted": true, "sub_filter": true,
+ "profile": {"managed": false, "profiles": 1}, "read_sms_op": "allow",
+ "threads": {"total": 120, "message_count_sum": 5400, "count_zero": 31, "empty": 31,
+             "none_readable": 2, "partly_readable": 4, "archived": 3, "no_recipients": 0},
+ "sms": {"total": 5100, "by_type": {"1": 3000, "2": 2100}, "sub_ids": {"1": 5000, "-1": 100},
+         "date_zero": 0, "no_thread": 0},
+ "mms": {"total": 260, "listed": 250, "by_box": {"1": 180, "2": 80},
+         "by_type": {"128": 80, "132": 170, "134": 10}, "sub_ids": {"1": 260},
+         "date_zero": 0, "no_thread": 0},
+ "orphans": {"threads": 0, "messages": 0}, "hidden": 50,
+ "vendor": {"deleted": null, "hidden": null}, "canonical_addresses": 140,
+ "chat_copy": {"on": false, "kept": 0, "listening": true}}
+```
+
+- `restricted`: the companion is not the default SMS app (Android 6+:
+  `ProviderUtil.isAccessRestricted`): Android's provider gives it the views
+  `sms_restricted` (SMS of `type` 1 and 2 only) and `pdu_restricted` (MMS
+  of `msg_box` 1 and 2 whose `m_type` is not 130): drafts, the outbox,
+  failed and queued messages and MMS not downloaded yet are never listed.
+- `sub_filter`: Android 14+ (`ProviderUtil.getSelectionBySubIds`): every
+  app's queries of SMS, MMS and canonical addresses are limited to the SIMs
+  associated with its user (and, outside a work profile, `sub_id` -1, the
+  restored ones). The threads table is not.
+- `profile.managed`: the companion runs in a work profile (Android 11+,
+  else null); `profiles`: how many profiles its user has.
+- `read_sms_op`: the READ_SMS app-op; `ignore` means Android answers the
+  companion's queries with empty lists and no error.
+- `threads.message_count_sum`: Android's own count of every thread's
+  messages (SMS other than drafts, MMS of m_type 128/130/132 outside the
+  drafts box) of the whole store; `count_zero`: threads whose count is 0;
+  `empty`: count 0 and nothing readable (on a phone whose SMS app is
+  Google Messages: most likely RCS chats, which are not in Android's store
+  at all); `none_readable` / `partly_readable`: threads with counted
+  messages of which none / only some can be read; `no_recipients`: threads
+  whose canonical addresses could not be read.
+- `sms.by_type`, `mms.by_box`, `mms.by_type`, `*.sub_ids`: counts of the
+  rows the companion could read, by the provider's value.
+- `orphans`: readable messages whose `thread_id` is null, 0 or not in the
+  threads table (`threads.list` lists the latter as threads of their own).
+- `hidden`: `message_count_sum` minus what the same rule counts of the rows
+  read - the messages the provider has and keeps from the companion
+  (restricted views, other SIMs' or profiles' rows). Never below 0.
+- `vendor`: SMS a vendor's own `deleted`/`hidden` column marks (null: the
+  provider has no such column).
+- `chat_copy`: the kept chat copy (section 12): its switch, how many
+  messages it keeps, and whether notification access is given.
+
+### `chats.list`, `chats.clear` (the switch `chat_copy`; revision 5)
+
+- `chats.list` `{[limit: 500] (1..1000), [before: 0]}` → `{"messages":
+  [ChatMessage...], "next": id|null, "kept": n, "keep_days": 30, "max":
+  5000, "listening": bool}`: the kept chat copy, newest kept first, the
+  ids below `before` (0: from the newest); `next` is the last one's id
+  while older ones remain.
+- `chats.clear` `{}` → `{}`: deletes the copy and its key.
+
+A ChatMessage is `{"id", "app", "conversation": "<32 hex>", "title",
+"sender": str|null, "text", "when", "group"}`: `app` the SMS app,
+`conversation` an HMAC naming the chat (stable while the copy lives),
+`title` its title as the notification shows it, `sender` the sender's name
+as shown (null: the phone's own user), `when` the message's time (ms).
+Both answer `opt_in_required` (`"optin": "chat_copy"`) while the switch is
+off. Section 12, "The chat copy".
 
 ### `contacts.list` (needs READ_CONTACTS)
 
@@ -865,6 +1002,19 @@ app at a switch for the user to tap, section 11). A
 client checks the capability before it uses one: a companion of revision
 3 has none of them, and the client falls back (section 12).
 
+**Revision 5 (companion 0.3.0)**, within version 2: the method
+`telephony.info` (section 7) and its capability `telephony.info`;
+`hello`'s `"revision": 5`. It needs READ_PHONE_STATE (which the
+companion already asks for) and no switch: it reads the radio's state,
+changes nothing, and gives no identifier. Also: the method
+`messages.stats` (capability `messages.stats`, READ_SMS, counts only);
+threads of orphaned messages in `threads.list` (`"orphan": true`) and
+`"recipients_from"`; the MMS field `m_type`, and MMS delivery and read
+reports no longer listed as messages; the switch `chat_copy` in `optins`
+with the methods `chats.list` and `chats.clear` (capability `chats`;
+section 12). A client of revision 4 sees only capabilities, fields, a
+switch and threads it can ignore (an orphan thread reads as any thread).
+
 ## 11. Screen and input (revision 3)
 
 ### Opt-ins
@@ -1050,7 +1200,10 @@ a switch of its own, off until the phone's user turns it on in the app:
   through the shell: the switch is its consent, the computer checks it);
 - `notifications` - "Show these apps' notifications on the computer", only
   for the apps the user ticks in the app, and only with notification
-  access given to the companion in Settings.
+  access given to the companion in Settings;
+- `chat_copy` (revision 5) - "Keep a copy of new chat messages for the
+  computer": the SMS apps' chat notifications (RCS chats among them) kept,
+  encrypted, for `chats.list` (below, "The chat copy").
 
 `control` still gates input (`input.focus` too), `screen` the app in front
 (`window.foreground`).
@@ -1174,6 +1327,28 @@ notification's own key can carry a phone number). The companion keeps
 only these fields and the two actions, only while a session is subscribed
 to `notification.posted`, at most 200, in memory; writes none, logs none;
 forgets an app's when it is unticked and all when the switch goes off.
+
+### The chat copy (revision 5)
+
+Google Messages keeps RCS chats ("Chat" messages) in its own database,
+which no other app can read; Android's SMS/MMS store never has them. What
+any app with notification access sees of them is their notifications. The
+switch `chat_copy` ("Keep a copy of new chat messages for the computer",
+off by default) keeps, **from the moment it is on**, the messages of the
+SMS apps' chat notifications (Google Messages, Samsung Messages; only
+notifications in Android's MessagingStyle, never group summaries): each
+message's conversation, title, sender name (or none: the phone's user),
+text (cut to 4000) and time. They are kept whether a computer is
+connected or not, de-duplicated (a notification repeats its recent
+messages), at most 5000 and 30 days, encrypted (AES-256-GCM, a key in the
+Android keystore) in the app's no-backup folder, never logged. Turning
+the switch off deletes them and the key; so do the app's button and
+`chats.clear`. It needs notification access, as the mirror does, but not
+the `notifications` switch or a ticked app. Messages from before the
+switch went on, and messages whose notification the app did not show
+(a chat open on the phone), are not in it. Both SMS and RCS messages of
+those apps are kept: a client shows them as what they are, a copy of the
+notifications, next to the conversations it reads from the store.
 
 ### Keeping the screen on
 

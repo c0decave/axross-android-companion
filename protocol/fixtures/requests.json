@@ -320,6 +320,66 @@
       "expect": "ok"
     },
     {
+      "name": "telephony info (revision 5)",
+      "method": "telephony.info",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "message stats (revision 5)",
+      "method": "messages.stats",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "chats, defaults (revision 5)",
+      "method": "chats.list",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "chats, a page before an id",
+      "method": "chats.list",
+      "params": {
+        "limit": 1000,
+        "before": 42
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "chats, limit 1001",
+      "method": "chats.list",
+      "params": {
+        "limit": 1001
+      },
+      "expect": "bad_request",
+      "field": "limit"
+    },
+    {
+      "name": "chats, limit 0",
+      "method": "chats.list",
+      "params": {
+        "limit": 0
+      },
+      "expect": "bad_request",
+      "field": "limit"
+    },
+    {
+      "name": "chats, negative before",
+      "method": "chats.list",
+      "params": {
+        "before": -1
+      },
+      "expect": "bad_request",
+      "field": "before"
+    },
+    {
+      "name": "chats, clear",
+      "method": "chats.clear",
+      "params": {},
+      "expect": "ok"
+    },
+    {
       "name": "contacts, defaults",
       "method": "contacts.list",
       "params": {},

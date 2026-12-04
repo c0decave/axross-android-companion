@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+Protocol 2, revision 5: the radio's state for axross-android-buddy's
+Modem tab. An addition a client of revision 4 can ignore; `protocol`
+stays 2, no new permission.
+
+- `telephony.info` (capability `telephony.info`, READ_PHONE_STATE): per
+  active SIM the registered operator (name and MCC/MNC), the data and
+  voice network types, roaming, the SIM's state and the signal (Android's
+  level; LTE RSRP/RSRQ/RSSNR/RSSI, NR SS- and CSI-RSRP/RSRQ/SINR, GSM RSSI,
+  WCDMA RSCP/EcNo, each null when Android has none). No cell identities
+  (they need the location permission, which the companion does not ask
+  for) and never the IMSI, ICCID, IMEI or a phone number.
+- `hello`: `"revision": 5`. The protocol schema, a request case and the
+  session fixture `telephony.json`; `RadioNamesTest`.
+
+Why messages are missing, and RCS (buddy: "the Messages tab does not show
+all messages"). Also revision 5, also ignorable by a client of revision 4:
+
+- `messages.stats` (capability `messages.stats`, READ_SMS): counts of SMS
+  by type, MMS by box and m_type, threads (Android's own `message_count`
+  sum, threads with nothing readable, threads with a count of 0 - RCS on
+  Google Messages), orphans, and `hidden`: what Android's provider has and
+  keeps from the companion - with the reasons as flags: not the default SMS
+  app (the provider's restricted views since Android 6: only sent and
+  received SMS, only sent and received, downloaded MMS), the Android 14
+  SIM/user filter, a work profile, the READ_SMS app-op. Counts only, never
+  a text, number or name (`MessageStats`, `MessageStatsTest`).
+- `threads.list`: messages whose `thread_id` names no thread (an app that
+  wrote its own: the provider keeps a given one) were never listed - they
+  come after the threads table's threads as threads of their own
+  (`"orphan": true`). A thread whose canonical addresses can't be read (a
+  vendor's provider; since Android 14 those of another user's SIM) takes
+  the address of its newest message (`"recipients_from": "messages"`;
+  review CM-L2).
+- `messages.list`: MMS delivery and read reports (m_type 134, 136), which
+  Android keeps in the MMS table, are no longer listed as empty messages;
+  MMS carry `m_type`. `PagingTest` pages through SMS and MMS with ties
+  (one millisecond, one second, date 0) against an evaluator of the
+  selections: every message once, in order, at any page size.
+- The chat copy (switch `chat_copy`, off by default; capability `chats`,
+  methods `chats.list` and `chats.clear`): from the moment it is on, the
+  messages Google Messages' and Samsung Messages' chat notifications show
+  - RCS chats among them, which no other app can read from Google
+  Messages' database - are kept on the phone for the computer: at most
+  5000 and 30 days, AES-256-GCM-encrypted with a key in the Android
+  keystore, in the no-backup folder, never logged; turning the switch off
+  (or the app's "Delete the kept chat messages", or `chats.clear`) deletes
+  them and the key (`ChatStore`, `ChatCopy`, `ChatStoreTest`).
+- From the buddy review's 0.2.2 list: the notification mirror forgets what
+  it kept when the last listening, authenticated session closes (CM-L1);
+  an MMS text part stored in a file is decoded in its own charset (CM-L4,
+  `Charsets`); Molly, Element X and Threema Work can be mirrored (MR-L5);
+  the README says what the restricted views leave out (CI-1).
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch

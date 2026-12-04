@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">axross companion</string>
     <string name="about">This app lets axross, the file manager on your computer, read your SMS, MMS and contacts and send SMS - over USB, through ADB, when you connect the phone and allow USB debugging.\n\nOnly a computer connected by ADB can talk to it; other apps on this phone cannot. It has no internet access. Every message it sends is one you wrote and sent in axross.</string>
-    <string name="privacy">This app keeps no messages or contacts of its own; for a day it remembers the SMS it sent for axross (the numbers and their state, never the text), so that a message is not sent twice. Nothing is logged of your messages, numbers or contacts. Source and licence: github.com/c0decave/axross-android-companion (Apache-2.0).</string>
+    <string name="privacy">This app keeps no messages or contacts of its own - unless you turn on the copy of chat messages above, which keeps only what the SMS apps\' notifications show, encrypted, and deletes it when turned off; for a day it remembers the SMS it sent for axross (the numbers and their state, never the text), so that a message is not sent twice. Nothing is logged of your messages, numbers or contacts. Source and licence: github.com/c0decave/axross-android-companion (Apache-2.0).</string>
     <string name="grant">Grant permissions</string>
     <string name="app_settings">App settings</string>
     <string name="listen">Start listening for axross</string>
@@ -77,4 +77,9 @@
     <string name="note_clipboard_on">the computer may set the clipboard</string>
     <string name="stop">Stop</string>
     <string name="turn_off">Turn off</string>
+    <string name="chat_copy_title">Chats of the SMS app (RCS)</string>
+    <string name="optin_chat_copy">Keep a copy of new chat messages for the computer</string>
+    <string name="chat_copy_note">Google Messages keeps RCS chats in its own storage, which no other app can read. With this on, the messages that Google Messages and Samsung Messages show in their notifications are kept here from now on (never older ones): at most 5,000, at most 30 days, encrypted with a key in this phone\'s keystore, never backed up, never logged. The computer reads them only while this is on. Turning it off deletes them. Also needs notification access for the companion in Settings.</string>
+    <string name="chat_copy_clear">Delete the kept chat messages</string>
+    <string name="chat_copy_cleared">The kept chat messages are deleted</string>
 </resources>

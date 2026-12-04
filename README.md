@@ -25,7 +25,9 @@ phone (see [What is verified](#what-is-verified)).
 |---|---|
 | Contacts | names, numbers (with types), photos (`contacts.list`, `contacts.photo`) |
 | SIMs | the active subscriptions, which one is the default for SMS |
-| Conversations | threads with contact names, last message, unread count; a thread's SMS and MMS, newest first, paged; search; one message |
+| Conversations | threads with contact names, last message, unread count; a thread's SMS and MMS, newest first, paged; search; one message. Messages whose thread_id names no thread are listed as threads of their own (`"orphan": true`) |
+| What can't be read, and why | `messages.stats` (revision 5): counts of SMS by type, MMS by box and type, threads, orphans, and how many messages the provider keeps from the companion - counts only. As an app that is not the default SMS app the companion gets Android's restricted views (since Android 6): only sent and received SMS, only sent and received, downloaded MMS - never drafts, the outbox, failed or queued messages, or MMS not downloaded yet; since Android 14 also only the SIMs of the companion's own user/profile. RCS chats are not in Android's store at all: Google Messages keeps them in its own database |
+| RCS chats (from now on) | the switch "Keep a copy of new chat messages" (off by default): what Google Messages' and Samsung Messages' notifications show is kept, encrypted, for `chats.list` |
 | MMS | the parts of a message and their data (pictures, audio, text, vCards) |
 | Sending | SMS to 1..10 recipients, on a chosen SIM, multipart; `sms.sent`, `sms.failed`, `sms.delivered` events; each send kept for a day in a send store (numbers and states, no text), so that `sms.status` answers and a send asked for again is not sent twice - also after the service or the phone restarted |
 | New messages | `message.received` (and `messages.changed`) while axross is subscribed - also when another app is the default SMS app |
@@ -74,7 +76,7 @@ provenance attestations); axross checks the checksum before it installs.
 | SEND_SMS | `sms.send` | yes¹ |
 | RECEIVE_SMS | `SMS_RECEIVED` (new messages at once) | yes¹ |
 | READ_CONTACTS | contacts, names in threads | yes |
-| READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM | yes |
+| READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM, the radio's state (`telephony.info`) | yes |
 | POST_NOTIFICATIONS (Android 13+) | the "connected" notification, the restore question | yes |
 | FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC | the listening service | install-time, nothing to grant |
 | **The default SMS app role** | delete, mark read, restore | **no - always the user's tap on the phone** |
@@ -107,7 +109,11 @@ session, never from an intent; every request is checked (sizes, ids,
 recipients; at most 10 recipients, 20 messages a minute, 100 an hour); no
 message text, number or name is logged. The one file the app keeps is its
 send store: for a day, the numbers and states of the SMS it sent, never the
-text, never in a backup. Details: [docs/SECURITY.md](docs/SECURITY.md).
+text, never in a backup - and, only while the switch "Keep a copy of new
+chat messages" is on (off by default), the chat copy: the messages the SMS
+apps' notifications show (RCS chats among them), at most 5,000 and 30 days,
+AES-GCM-encrypted with a key in the Android keystore, never in a backup,
+deleted when the switch goes off. Details: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Build
 

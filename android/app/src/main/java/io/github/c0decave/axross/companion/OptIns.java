@@ -26,6 +26,11 @@ final class OptIns {
     static final String NOTIFICATIONS = "notifications";
     /** Review 4: the screen may be kept on while the computer controls it. */
     static final String KEEP_AWAKE = "keep_awake";
+    /**
+     * Revision 5: the SMS apps' chat notifications (RCS among them) are kept,
+     * encrypted, on the phone for the computer (ChatCopy); off deletes them.
+     */
+    static final String CHAT_COPY = "chat_copy";
     private static final String MIRRORED = "mirrored";
     private static final String PREFS = "optins";
 
@@ -55,6 +60,9 @@ final class OptIns {
         }
         if (NOTIFICATIONS.equals(name) && !on) {
             MessengerListener.forgetAll();
+        }
+        if (CHAT_COPY.equals(name) && !on) {
+            ChatCopy.clear(c);
         }
         CompanionService cs = CompanionService.get();
         if (cs != null) {

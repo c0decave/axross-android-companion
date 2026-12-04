@@ -1,8 +1,8 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/c0decave/axross-android-companion/blob/main/protocol/schema/protocol-v2.schema.json",
- "title": "axross companion protocol, version 2 (revision 3)",
- "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over.",
+ "title": "axross companion protocol, version 2 (revision 5)",
+ "description": "The JSON frames of docs/PROTOCOL.md. The root validates any JSON frame (a request, a response or an event); x-methods maps each method to its params and result, x-events each event to its data, x-error-codes lists the error codes, x-error-data the data of an error where a method defines it. Unknown fields are allowed everywhere (they are ignored). Revision 1 (companion 0.1.2) adds fields, a method and a state that a client of revision 0 ignores: hello's revision and sends, sms.status's store, accepted and pending, client_ref in the sms.* events, backup.export's window and backup.ack. Revision 2 (companion 0.1.3) adds next_id and dropped_through to hello's sends, sends to status's result, not_found's data for sms.status by client_ref (x-error-data) and the capability sms.dropped: \"not_found\" by client_ref means \"never accepted\" exactly when the store is unchanged and dropped_through is below the next_id of the hello of the session the send went over. Revision 5 (companion 0.2.1) adds the method telephony.info (the radio's state per active SIM, READ_PHONE_STATE only, no cell identities and no identifiers) and its capability.",
  "oneOf": [
   {
    "$ref": "#/$defs/Request"
@@ -15,7 +15,7 @@
   }
  ],
  "x-protocol-version": 2,
- "x-protocol-revision": 3,
+ "x-protocol-revision": 5,
  "x-socket": "localabstract:axross-companion",
  "x-methods": {
   "hello": {
@@ -56,6 +56,38 @@
    },
    "result": {
     "$ref": "#/$defs/subscriptions.list.result"
+   }
+  },
+  "telephony.info": {
+   "params": {
+    "$ref": "#/$defs/telephony.info.params"
+   },
+   "result": {
+    "$ref": "#/$defs/telephony.info.result"
+   }
+  },
+  "messages.stats": {
+   "params": {
+    "$ref": "#/$defs/messages.stats.params"
+   },
+   "result": {
+    "$ref": "#/$defs/messages.stats.result"
+   }
+  },
+  "chats.list": {
+   "params": {
+    "$ref": "#/$defs/chats.list.params"
+   },
+   "result": {
+    "$ref": "#/$defs/chats.list.result"
+   }
+  },
+  "chats.clear": {
+   "params": {
+    "$ref": "#/$defs/chats.clear.params"
+   },
+   "result": {
+    "$ref": "#/$defs/chats.clear.result"
    }
   },
   "contacts.list": {
@@ -902,6 +934,10 @@
     },
     "locked": {
      "type": "boolean"
+    },
+    "m_type": {
+     "type": "integer",
+     "description": "Revision 5: 128 sent, 132 received, 130 not downloaded yet (only the default SMS app sees those). Delivery and read reports (134, 136) are not listed."
     }
    },
    "required": [
@@ -1008,6 +1044,16 @@
      "items": {
       "$ref": "#/$defs/Recipient"
      }
+    },
+    "orphan": {
+     "type": "boolean",
+     "description": "Revision 5: messages whose thread_id names no thread, listed as a thread of their own (after the threads table's)."
+    },
+    "recipients_from": {
+     "enum": [
+      "messages"
+     ],
+     "description": "Revision 5: the recipients are the thread's newest message's address (its canonical addresses could not be read)."
     }
    },
    "required": [
@@ -1514,6 +1560,720 @@
     "subscriptions",
     "default_sms_sub_id"
    ]
+  },
+  "telephony.info.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "telephony.info.result": {
+   "type": "object",
+   "properties": {
+    "subscriptions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/RadioState"
+     }
+    },
+    "cells": {
+     "type": "null"
+    },
+    "cells_reason": {
+     "type": "string",
+     "enum": [
+      "no_location_permission"
+     ]
+    }
+   },
+   "required": [
+    "subscriptions",
+    "cells",
+    "cells_reason"
+   ]
+  },
+  "RadioState": {
+   "type": "object",
+   "properties": {
+    "sub_id": {
+     "type": "integer"
+    },
+    "slot_index": {
+     "type": "integer"
+    },
+    "operator_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "operator_numeric": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9]{5,6}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "sim_state": {
+     "type": "string"
+    },
+    "roaming": {
+     "type": "boolean"
+    },
+    "data_network_type": {
+     "type": "string"
+    },
+    "voice_network_type": {
+     "type": "string"
+    },
+    "override_network_type": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "level": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 4
+        },
+        "lte": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -43
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -34,
+               "maximum": 3
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rssnr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -20,
+               "maximum": 30
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "rssi": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -113,
+               "maximum": -51
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "nr": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "ss_rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -44
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ss_rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -43,
+               "maximum": 20
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ss_sinr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -23,
+               "maximum": 40
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_rsrp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -140,
+               "maximum": -44
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_rsrq": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -43,
+               "maximum": 20
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "csi_sinr": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -23,
+               "maximum": 23
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "gsm": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rssi": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -113,
+               "maximum": -51
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "wcdma": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "rscp": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -120,
+               "maximum": -24
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "ecno": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -24,
+               "maximum": 1
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "level"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "sub_id",
+    "slot_index",
+    "sim_state",
+    "roaming",
+    "data_network_type",
+    "voice_network_type",
+    "signal"
+   ]
+  },
+  "messages.stats.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "messages.stats.result": {
+   "type": "object",
+   "description": "Revision 5. Counts only: never a text, a number or a name. What the phone's message store has, what of it the companion may read, and why the rest is not readable.",
+   "properties": {
+    "android": {
+     "type": "object",
+     "properties": {
+      "sdk_int": {
+       "type": "integer"
+      },
+      "release": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "sdk_int",
+      "release"
+     ]
+    },
+    "default_sms_app": {
+     "type": "boolean"
+    },
+    "default_sms_package": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "restricted": {
+     "type": "boolean",
+     "description": "The provider gives the companion its restricted views (not the default SMS app, Android 6+): SMS of type 1 and 2, MMS of box 1 and 2 that are downloaded."
+    },
+    "sub_filter": {
+     "type": "boolean",
+     "description": "Android 14+: SMS, MMS and canonical addresses are filtered by the SIMs associated with the companion's user/profile."
+    },
+    "profile": {
+     "type": "object",
+     "properties": {
+      "managed": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "profiles": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "read_sms_op": {
+     "enum": [
+      "allow",
+      "ignore",
+      "deny",
+      "default",
+      "other",
+      "unknown"
+     ]
+    },
+    "threads": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "message_count_sum": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "count_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "empty": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "none_readable": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "partly_readable": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "archived": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_recipients": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "message_count_sum",
+      "count_zero",
+      "empty",
+      "none_readable",
+      "partly_readable"
+     ]
+    },
+    "sms": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "by_type": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "sub_ids": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "date_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_thread": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "by_type"
+     ]
+    },
+    "mms": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "listed": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "by_box": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "by_type": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "sub_ids": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "date_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_thread": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "by_box",
+      "by_type"
+     ]
+    },
+    "orphans": {
+     "type": "object",
+     "properties": {
+      "threads": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "messages": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "threads",
+      "messages"
+     ]
+    },
+    "hidden": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "sum(message_count) of the threads minus what the same rule counts of the rows the companion could read: messages the provider keeps from it."
+    },
+    "vendor": {
+     "type": "object",
+     "properties": {
+      "deleted": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "hidden": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "canonical_addresses": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "chat_copy": {
+     "type": "object",
+     "properties": {
+      "on": {
+       "type": "boolean"
+      },
+      "kept": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "listening": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "on",
+      "kept"
+     ]
+    }
+   },
+   "required": [
+    "android",
+    "default_sms_app",
+    "restricted",
+    "sub_filter",
+    "threads",
+    "sms",
+    "mms",
+    "orphans",
+    "hidden",
+    "chat_copy"
+   ]
+  },
+  "ChatMessage": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "app": {
+     "type": "string"
+    },
+    "conversation": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "sender": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 200
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "null: the phone's own user"
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4000
+    },
+    "when": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "group": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "app",
+    "conversation",
+    "title",
+    "sender",
+    "text",
+    "when",
+    "group"
+   ]
+  },
+  "chats.list.params": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    },
+    "before": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "chats.list.result": {
+   "type": "object",
+   "properties": {
+    "messages": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ChatMessage"
+     }
+    },
+    "next": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "minimum": 1
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "kept": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "keep_days": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "listening": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "messages",
+    "next",
+    "kept",
+    "keep_days",
+    "max"
+   ]
+  },
+  "chats.clear.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "chats.clear.result": {
+   "type": "object",
+   "properties": {}
   },
   "contacts.list.params": {
    "type": "object",
