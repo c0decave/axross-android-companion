@@ -7,6 +7,14 @@
 # CHANGELOG's notes for that version. Nothing is built
 # before the checks, the tests and the emulator's smoke test (ci.yml) pass.
 #
+# The companion has no internet permission: axross-android-buddy and axross
+# deliver its updates from the computer and trust a release by its
+# SHA256SUMS signed with the companion release key (SHA256SUMS.sig,
+# Ed25519). That key is never here: the maintainer signs the draft's
+# SHA256SUMS on their own machine (scripts/sign_release.py, README,
+# "Releasing"), uploads SHA256SUMS.sig and publishes. No release is built
+# while security/release-keys.txt pins no key.
+#
 # The key: four secrets of the environment "release" (README, "Signing").
 # The workflow never creates a key, and without the secrets it fails rather
 # than publish an APK signed with anything else. Third-party actions are
@@ -42,9 +50,13 @@ jobs:
             echo "::error::tag $TAG but android/gradle.properties says $APP"; exit 1
           fi
           grep -q "^## $VERSION " CHANGELOG.md || { echo "::error::no '## $VERSION' in CHANGELOG.md"; exit 1; }
-          if grep -q "^## $VERSION (unreleased)" CHANGELOG.md; then
+          # (a dated section: neither "(unreleased)" nor "- unreleased")
+          if grep "^## $VERSION " CHANGELOG.md | grep -qi "unreleased"; then
             echo "::error::CHANGELOG.md still calls $VERSION unreleased"; exit 1
           fi
+          # (a key that the buddy, axross and users can check the signed sums
+          # against: the release is signed by hand after this workflow)
+          grep -Eq '^[A-Za-z0-9+/]{43}=( |$)' security/release-keys.txt || { echo "::error::no companion release key pinned in security/release-keys.txt (README, Releasing)"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   # The checks, the tests, the debug APK and its smoke test (ci.yml).
@@ -145,18 +157,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # (every release-* artifact: the APK and each ADB helper's jar. A
+      # further helper - axross-adb-mirror for the buddy's ADB fast mode is
+      # planned - adds its job above, to `needs`, and its line below)
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-apk
+          pattern: release-*
+          merge-multiple: true
           path: release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-audio
-          path: release
-      - name: The files are the APK and the jar of this version
+      - name: The files are the APK and the jars of this version, nothing else
         run: |
-          test -f "release/axross-android-companion-$VERSION.apk"
-          test -f "release/axross-adb-audio-$VERSION.jar"
+          expected="axross-android-companion-$VERSION.apk
+          axross-adb-audio-$VERSION.jar"
+          for f in $expected; do test -f "release/$f" || { echo "::error::release/$f is missing"; exit 1; }; done
+          found=$(cd release && ls -1 | sort)
+          want=$(printf '%s\n' $expected | sort)
+          [ "$found" = "$want" ] || { echo "::error::release/ holds other files: $found"; exit 1; }
       - name: The files and their SHA-256 sums
         run: |
           (cd release && sha256sum -- * > SHA256SUMS)
@@ -173,8 +189,11 @@ jobs:
             on { print }
           ' CHANGELOG.md > notes.md
           test -s notes.md
-      # A draft: looked at and published by hand.
-      - name: The GitHub release, as a draft
+          printf '\nSHA256SUMS is signed with the companion release key (SHA256SUMS.sig, Ed25519): check it with `scripts/sign_release.py verify SHA256SUMS` against the keys pinned in security/release-keys.txt, then `sha256sum -c SHA256SUMS`.\n' >> notes.md
+      # A draft: the maintainer looks at it, signs SHA256SUMS on their own
+      # machine (scripts/sign_release.py release vX.Y.Z --key ...), which
+      # uploads SHA256SUMS.sig, and publishes - the key never reaches CI.
+      - name: The GitHub release, as a draft (signed and published by hand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "axross-android-companion $VERSION" --notes-file notes.md release/*

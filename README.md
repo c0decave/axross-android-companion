@@ -7,7 +7,7 @@ do over ADB: **read** SMS, MMS and contacts reliably, **send** SMS, and
 report new messages as they arrive. axross's Messages window talks to it
 through `adb forward` - nothing else can.
 
-**Status: 0.1.3, a pre-release** (protocol 2, revision 2). CI builds it, tests it on the JVM and
+**Status: 0.3.0 in preparation** (protocol 2, revision 5; the latest release is 0.2.1). CI builds it, tests it on the JVM and
 runs it in emulators (Android 14 and 8.0); it has not yet run on a real
 phone (see [What is verified](#what-is-verified)).
 
@@ -65,8 +65,13 @@ screen takes no token).
 
 The phone shows "axross is connected" while a client is attached; the
 service stops by itself five minutes after the last one left. Release
-assets: `axross-android-companion-<version>.apk` and `SHA256SUMS` (with
-provenance attestations); axross checks the checksum before it installs.
+assets: `axross-android-companion-<version>.apk`, `axross-adb-audio-<version>.jar`,
+`SHA256SUMS` (with provenance attestations) and `SHA256SUMS.sig`, the
+Ed25519 signature of `SHA256SUMS` by the companion release key
+(`security/release-keys.txt`). **Updates come from the computer:** the
+companion has no internet permission and never fetches anything;
+axross-android-buddy and axross download a release on the computer, check
+the signature and the checksum, and install it over ADB.
 
 ### Permissions: which need the phone's user
 
@@ -172,12 +177,41 @@ Actions → Variables):
 |---|---|
 | `COMPANION_CERT_SHA256` | the certificate's SHA-256 (from `keytool -list -v`, colons or not): the release fails if the APK is signed by any other certificate; axross can pin the same value |
 
-A release: set `companion.version` in `android/gradle.properties`, give
-`CHANGELOG.md` its `## X.Y.Z (date)` section, tag `vX.Y.Z` and push the
-tag. `release.yml` runs the whole CI first, builds and signs the APK,
-verifies the signature (and that it asks for no network permission),
-attests the provenance and makes a **draft** release with the APK and
-`SHA256SUMS`; you look at it and publish.
+## Releasing
+
+Besides the APK signing key above, a release has a second key: the
+**companion release key** (Ed25519), which signs the release's
+`SHA256SUMS`. The buddy and axross deliver companion updates from the
+computer and trust a release only with a valid `SHA256SUMS.sig` by a key
+they pin. It never goes to CI or into a repository; only its public half
+is pinned, in `security/release-keys.txt` (`release.yml` refuses to build
+a release while none is):
+
+```sh
+python3 scripts/sign_release.py pubkey --key PATH/companion-release-key   # the line to pin
+python3 scripts/sign_release.py self-test                                  # needs `cryptography`
+```
+
+The steps:
+
+1. Set `companion.version` in `android/gradle.properties`, give
+   `CHANGELOG.md` its dated `## X.Y.Z (date)` section (not "unreleased"),
+   tag `vX.Y.Z` and push the tag.
+2. `release.yml` runs the whole CI first, builds and signs the APK,
+   verifies the signature (and that it asks for no network permission),
+   builds `axross-adb-audio` twice from clean (the same bytes), writes
+   `SHA256SUMS` over both, attests the provenance and makes a **draft**
+   release with the files and `SHA256SUMS`.
+3. On your own machine, with the companion release key:
+   `python3 scripts/sign_release.py release vX.Y.Z --key PATH/companion-release-key`
+   downloads the draft's `SHA256SUMS`, checks every file of the draft
+   against it, signs it and uploads `SHA256SUMS.sig`. Add `--publish` to
+   publish the draft afterwards (or look at it and publish by hand).
+4. Pin the new APK's and jar's SHA-256 in axross-android-buddy
+   (`buddy_companion::setup::PINNED`, `src/audio/helper.rs`) and axross.
+
+Anyone can check a release: `python3 scripts/sign_release.py verify
+SHA256SUMS` (with `SHA256SUMS.sig` beside it), then `sha256sum -c SHA256SUMS`.
 
 ## CI and the supply chain
 

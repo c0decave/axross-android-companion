@@ -8,6 +8,13 @@ each is enforced.
 - **No network.** The manifest asks for no INTERNET, no network state, no
   storage (`scripts/ci/check_manifest.py` fails the build otherwise; the CI
   also checks the built APK with `aapt2 dump permissions`).
+- **Updates come from the computer.** The companion never fetches an
+  update: axross-android-buddy and axross download a release on the
+  computer, check `SHA256SUMS.sig` (Ed25519, the companion release key
+  pinned in `security/release-keys.txt` and in the buddy and axross), then
+  the file's SHA-256 in `SHA256SUMS`, and install it over ADB; Android
+  itself only accepts an APK signed with the same APK signing key. The
+  release key never reaches CI (README, "Releasing").
 - **An abstract local socket**, `axross-companion`: no TCP port, nothing on
   the network. A computer reaches it only through ADB (`adb forward ...
   localabstract:axross-companion`), i.e. with USB debugging on and the
