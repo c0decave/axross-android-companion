@@ -205,6 +205,10 @@ final class Backend implements Session.Handler {
             case "subscriptions.list":
                 call.ok(subscriptions());
                 return;
+            case "telephony.info":
+                // revision 5: the radio's state, READ_PHONE_STATE only
+                call.ok(Radio.info(service));
+                return;
             case "contacts.list": {
                 Requests.Page p = (Requests.Page) v;
                 call.ok(contacts.list(p.offset, p.limit));

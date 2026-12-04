@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+Protocol 2, revision 5: the radio's state for axross-android-buddy's
+Modem tab. An addition a client of revision 4 can ignore; `protocol`
+stays 2, no new permission.
+
+- `telephony.info` (capability `telephony.info`, READ_PHONE_STATE): per
+  active SIM the registered operator (name and MCC/MNC), the data and
+  voice network types, roaming, the SIM's state and the signal (Android's
+  level; LTE RSRP/RSRQ/RSSNR/RSSI, NR SS- and CSI-RSRP/RSRQ/SINR, GSM RSSI,
+  WCDMA RSCP/EcNo, each null when Android has none). No cell identities
+  (they need the location permission, which the companion does not ask
+  for) and never the IMSI, ICCID, IMEI or a phone number.
+- `hello`: `"revision": 5`. The protocol schema, a request case and the
+  session fixture `telephony.json`; `RadioNamesTest`.
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch

@@ -74,7 +74,7 @@ provenance attestations); axross checks the checksum before it installs.
 | SEND_SMS | `sms.send` | yes¹ |
 | RECEIVE_SMS | `SMS_RECEIVED` (new messages at once) | yes¹ |
 | READ_CONTACTS | contacts, names in threads | yes |
-| READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM | yes |
+| READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM, the radio's state (`telephony.info`) | yes |
 | POST_NOTIFICATIONS (Android 13+) | the "connected" notification, the restore question | yes |
 | FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC | the listening service | install-time, nothing to grant |
 | **The default SMS app role** | delete, mark read, restore | **no - always the user's tap on the phone** |

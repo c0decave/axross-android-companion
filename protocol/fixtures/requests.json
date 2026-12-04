@@ -320,6 +320,12 @@
       "expect": "ok"
     },
     {
+      "name": "telephony info (revision 5)",
+      "method": "telephony.info",
+      "params": {},
+      "expect": "ok"
+    },
+    {
       "name": "contacts, defaults",
       "method": "contacts.list",
       "params": {},

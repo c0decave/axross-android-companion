@@ -22,9 +22,11 @@ public final class Protocol {
      * clipboard.get, window.foreground, the notification mirror
      * (notifications.list, notification.open, notification.reply and the
      * events notification.posted / notification.removed), the switches
-     * clipboard_read, share and notifications, and their capabilities.
+     * clipboard_read, share and notifications, and their capabilities; 5
+     * (companion 0.3.0) - telephony.info, the radio's state per SIM
+     * (READ_PHONE_STATE only: no cell identities), and its capability.
      */
-    public static final int REVISION = 4;
+    public static final int REVISION = 5;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
 
     /** The abstract socket's name (localabstract:axross-companion). */
@@ -67,7 +69,9 @@ public final class Protocol {
             "input.key",
             // (the shell may open the app at a switch for the user to tap:
             // ShellStartActivity's show_optin - it only shows, never sets)
-            "optins.show"));
+            "optins.show",
+            // revision 5: the radio's state (READ_PHONE_STATE, no switch)
+            "telephony.info"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
