@@ -49,8 +49,36 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  apk:
+  # axross-adb-mirror (docs/ADB-MIRROR.md), the fast mode's helper: no
+  # secret, no environment, no signature - its SHA-256 in SHA256SUMS is
+  # what axross-android-buddy pins. Built twice from clean, the same bytes
+  # (scripts/ci/build_mirror.sh). The APK's job waits for it, so publish
+  # (which takes every release-* artifact) finds the jar beside the APK:
+  # a release asset, in SHA256SUMS and the provenance attestation.
+  mirror:
     needs: [check, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The toolchain (JDK 17, Gradle)
+        uses: ./.github/actions/android-toolchain
+      - name: axross-adb-mirror, built twice from clean, the same bytes
+        run: |
+          bash scripts/ci/build_mirror.sh release
+          test -f "release/axross-adb-mirror-$VERSION.jar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-mirror
+          path: release/axross-adb-mirror-*.jar
+          if-no-files-found: error
+
+  apk:
+    needs: [check, ci, mirror]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # (the signing key's secrets belong to this environment: only this job
@@ -121,7 +149,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-apk
+          pattern: release-*
+          merge-multiple: true
           path: release
       - name: The files and their SHA-256 sums
         run: |
