@@ -4,7 +4,12 @@
 starts on the phone over ADB with `app_process`, as the shell user (uid
 2000) - the way scrcpy's server is started. It captures the display,
 encodes it as H.264 with MediaCodec and injects touches, keys, text and
-scroll through Android's hidden InputManager. It is faster than the
+scroll through Android's hidden InputManager. Since 0.3.0 the picture can
+also come from **a camera** (Android 12+, as scrcpy's
+`--video-source=camera`) or from **a display of its own with one app on
+it** (Android 10+, as scrcpy's `--new-display --start-app`), and it can
+make **HID devices** - a keyboard, a gamepad - through the kernel's UHID
+(as scrcpy's `--keyboard=uhid` / `--gamepad=uhid`). It is faster than the
 companion's screen stream (no MediaProjection consent per stream, no
 accessibility gestures) and it works without the companion app.
 
@@ -41,6 +46,26 @@ one entry, `classes.dex`.
   `ERROR ...`); stderr only short, content-free failure lines
   (`axross-adb-mirror: <what failed> (<exception class>)` - never an
   exception's message).
+- **A camera only when asked, and Android says so.** `source=camera`
+  opens a camera through Camera2 under the shell's identity
+  (`com.android.shell`): Android's own privacy indicator (the green dot,
+  and the camera's entry in its privacy dashboard) shows while it is open,
+  and the phone's "Camera access" switch (sensor privacy) still applies -
+  with it off the camera is refused or its picture stays black. The
+  camera is closed when the session ends, by the computer or because the
+  connection went.
+- **An app's display goes with the session.** `source=app` makes a
+  virtual display only the session shows (OWN_CONTENT_ONLY, never
+  SECURE) and starts the named app there with the shell's `am start`;
+  the display is released at the session's end and the app's task on it
+  removed with it (DESTROY_CONTENT_ON_REMOVAL).
+- **HID devices exist only while the session runs.** The computer names
+  only the kind (keyboard, gamepad); the report descriptors are the
+  helper's own. Each device is one open file descriptor of `/dev/uhid`:
+  closing it - at HID_CLOSE, at the session's end, or when the process
+  dies - removes the device. Reports are written as they come and never
+  logged. A HID keyboard types with the phone's own keyboard layout
+  setting for it, like a real USB keyboard.
 - **Protected screens stay protected.** The virtual display is made
   without the secure flag (`createVirtualDisplay` of an ordinary display,
   or `SurfaceControl.createDisplay(name, secure=false)`), and the shell
@@ -63,7 +88,9 @@ buddy pushes the jar to `/data/local/tmp/axross-adb-mirror-<16 hex>.jar`
 
 ```
 CLASSPATH=/data/local/tmp/axross-adb-mirror-<hex>.jar app_process / io.github.c0decave.axross.mirror.Main \
-    version=<v> socket=<name> [max_size=1280] [bit_rate=8000000] [max_fps=60] [video=1] [control=1] [cleanup=<the jar's path>]
+    version=<v> socket=<name> [max_size=1280] [bit_rate=8000000] [max_fps=60] [video=1] [control=1] [cleanup=<the jar's path>] \
+    [source=display|camera|app] [camera_id=<id> | camera_facing=front|back|external] [camera_size=<w>x<h>] \
+    [start_app=<package>] [display_size=<w>x<h>] [display_dpi=<dpi>]
 ```
 
 - `version` must equal the helper's own version (`Main.VERSION`, the
@@ -81,6 +108,23 @@ CLASSPATH=/data/local/tmp/axross-adb-mirror-<hex>.jar app_process / io.github.c0
   `/data/local/tmp/axross-adb-mirror-[0-9a-f]{16}\.jar`, that file is
   deleted at the start (even when the other arguments are refused);
   anything else: `ERROR args cleanup`.
+
+- `source`: `display` (the default: the main display), `camera` or
+  `app`; a camera and an app need `video=1` (else `ERROR args source`).
+- `camera_id` (`[0-9A-Za-z_]{1,32}`), `camera_facing` (`front`, `back`,
+  `external`; not together with `camera_id`) and `camera_size`
+  (`<w>x<h>`, each 16..8192 and a multiple of 8) only with
+  `source=camera`. Without them: the first camera, its largest size
+  whose longer side is at most `max_size`.
+- `start_app` (an Android package name, at least two dot-separated parts
+  of `[A-Za-z][A-Za-z0-9_]*`, at most 200 characters) is required with
+  `source=app` and refused otherwise; `display_size` (`<w>x<h>`, each
+  200..4096) and `display_dpi` (72..1000) only with `source=app`. Without
+  them: the main display's size, and its density scaled to the size.
+- A key of another source: `ERROR args <key>`.
+- A camera needs Android 12 (API 31), an app's display Android 10 (API
+  29): older, the helper prints `ERROR android <the API level needed>`
+  and exits 2, before it makes anything.
 
 It then listens on the abstract socket `socket` and prints exactly one
 line `READY <name>` to stdout (flushed); buddy connects to it through
@@ -105,7 +149,7 @@ Helper → computer, packets: `u8 type | u8 flags | u32 length | u64 pts_us
 
 | type | name | payload |
 |---|---|---|
-| 0x01 | HELLO | `"AXMR"`, u16 protocol (1), u16 caps (bit0 video/H.264, bit1 touch, bit2 keys, bit3 text, bit4 scroll, bit5 adapt (BITRATE/MAXSIZE), bit6 clock (PING)), then the helper version as UTF-8 (the rest) |
+| 0x01 | HELLO | `"AXMR"`, u16 protocol (1), u16 caps (bit0 video/H.264, bit1 touch, bit2 keys, bit3 text, bit4 scroll, bit5 adapt (BITRATE/MAXSIZE), bit6 clock (PING), bit7 camera (the source is a camera: CAMERAS, CAMERA), bit8 display (the source is a display of its own: input goes there), bit9 uhid (HID_OPEN works)), then the helper version as UTF-8 (the rest) |
 | 0x02 | FORMAT | u32 stream width, u32 stream height, u32 display width, u32 display height, u16 rotation (degrees 0/90/180/270) |
 | 0x03 | CONFIG | H.264 SPS+PPS, Annex B (flags bit0 = 1) |
 | 0x04 | FRAME | one H.264 access unit, Annex B; flags bit0 KEY; pts_us = MediaCodec presentationTimeUs |
@@ -113,9 +157,14 @@ Helper → computer, packets: `u8 type | u8 flags | u32 length | u64 pts_us
 | 0x06 | STATS | u32 sent, u32 dropped, u32 kbps (every 2 s while video runs) |
 | 0x07 | BYE | UTF-8 reason (the helper ends: "encoder", "display", "protocol", ...) |
 | 0x08 | ERROR | u8 the control type that failed, then UTF-8 text (a control message could not be done; the session goes on) |
+| 0x09 | CAMERAS | u8 count (≤ 16), then per camera: u8 id length, the id (ASCII), u8 facing (0 front, 1 back, 2 external), u16 sensor orientation (degrees), u16 highest frame rate, u8 size count (≤ 32), that many u16 width, u16 height (only sizes whose sides are multiples of 8, largest first) |
+| 0x0A | SOURCE | u8 kind (0 the main display, 1 a camera, 2 an app's display), u32 the display shown (0 the main one; the new display's id; 0 for a camera), then UTF-8 its name (the camera's id, the app's package; empty for the main display) |
+| 0x0B | HID | u16 a HID device's id, u8 event (1 opened, 0 closed - after HID_CLOSE, or by the helper when the device went) |
 
 pts_us is 0 for every type but FRAME and CONFIG. HELLO is the first
-packet; FORMAT comes before the first CONFIG and again after every
+packet; with `source=camera` CAMERAS comes right after it. SOURCE comes
+before the first FORMAT and again whenever the source changes (another
+camera). FORMAT comes before the first CONFIG and again after every
 size/rotation change (then CONFIG and a key FRAME follow). Flags bits other
 than bit0 are 0. The caps say what works: video only with `video=1`;
 touch, keys, text and scroll only with `control=1` and when the
@@ -138,6 +187,10 @@ payload[length]` (length ≤ 65535):
 | 0x07 | MAXSIZE | u16 (0 or 320..4096): the encoder restarts at the new size |
 | 0x08 | PING | u64 any value: answered with PONG |
 | 0x09 | BYE | empty: the helper stops and exits |
+| 0x0A | CAMERA | u8 id length (1..32), the camera's id (as CAMERAS names it), u16 width, u16 height (both 0: the helper picks by max_size; else each 16..8192 and a multiple of 8): `source=camera` only; the encoder restarts (SOURCE, FORMAT, CONFIG, key) |
+| 0x0B | HID_OPEN | u16 id (1..15), u8 kind (1 keyboard, 2 gamepad): a HID device is made; answered with HID (opened) or ERROR |
+| 0x0C | HID_INPUT | u16 id, then the input report (1..64 bytes; the kind's size: keyboard 8, gamepad 15) |
+| 0x0D | HID_CLOSE | u16 id: the device is removed; answered with HID (closed) |
 
 A message with a bad length or value, or an unknown type: the helper
 sends BYE "protocol" and exits (the computer side never sends one). A
@@ -155,6 +208,89 @@ InputManager (InputManagerGlobal on Android 14+) `injectInputEvent(event,
 (display_w - 1) / 65535 in the current rotation (and y alike). Keys:
 KeyEvent with SOURCE_KEYBOARD (device VIRTUAL_KEYBOARD). Scroll:
 ACTION_SCROLL with AXIS_HSCROLL/AXIS_VSCROLL = value / 128, SOURCE_MOUSE.
+
+Input with `source=app` goes to the session's own display: every event
+gets that display's id (the hidden `InputEvent.setDisplayId`, Android
+10+), TOUCH and SCROLL coordinates are fractions of that display; before
+the display exists input is answered with ERROR "no display yet". A
+camera takes no input (no touch, keys, text or scroll caps). MAXSIZE
+only for the main display (`ERROR "fixed size"` otherwise).
+
+## Camera (`source=camera`, Android 12+)
+
+- A CameraManager made on a context naming the shell's package and uid
+  (`FakeContext`, the way scrcpy does it; ActivityThread's application
+  and its context filled in first), its cameras listed with
+  LENS_FACING, SENSOR_ORIENTATION, CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES
+  and SCALER_STREAM_CONFIGURATION_MAP's sizes for MediaCodec - the
+  sizes whose sides are multiples of 8 (the encoder takes the camera's
+  picture as it is, no scaling). No camera: BYE "camera".
+- The camera chosen: `camera_id`, else the first of `camera_facing`, else
+  the first camera; the size: `camera_size`, else the largest whose longer
+  side is at most `max_size`, else the smallest. CAMERA chooses again.
+- A regular capture session (SessionConfiguration) whose one output is
+  the encoder's input surface; TEMPLATE_RECORD, the AE target frame rate
+  range with the highest upper end not above `max_fps` (and of those the
+  highest lower end). The picture is the sensor's, unturned: CAMERAS
+  gives its orientation, the computer turns it.
+- The camera disconnected (another app took it, the phone's camera
+  switch) or failing: BYE "camera disconnected", "camera in use",
+  "camera disabled" or "camera error". The camera is closed at the
+  session's end: Android's camera indicator goes with it.
+
+## An app on a display of its own (`source=app`, Android 10+)
+
+- The display: `DisplayManager.createVirtualDisplay(name, w, h, dpi,
+  surface, flags)` on the shell's context, at the stream's size (the
+  asked size - or the main display's - capped by `max_size`, multiples of
+  8) and the density scaled alike. Its flags, per Android version
+  (`DisplayFlags`):
+  - 10+: PUBLIC, PRESENTATION, OWN_CONTENT_ONLY, SUPPORTS_TOUCH,
+    DESTROY_CONTENT_ON_REMOVAL;
+  - 13+: also TRUSTED, OWN_DISPLAY_GROUP, ALWAYS_UNLOCKED,
+    TOUCH_FEEDBACK_DISABLED;
+  - 14+: also OWN_FOCUS, DEVICE_DISPLAY_GROUP.
+  Never SECURE, never ROTATES_WITH_CONTENT (the display keeps its size;
+  an app that wants the other orientation is shown letterboxed).
+- The app: `am start --user current --display <id> -f 0x10000000 -a
+  android.intent.action.MAIN -c android.intent.category.LAUNCHER -p
+  <package>` run by the helper (not through a shell; the package was
+  checked). It does not start (am says "Error", or no answer in 10 s): BYE
+  "app".
+- SOURCE names the display's id and the package. Input goes to that
+  display; on Android 15+ the session's HID devices get an input port of
+  their own that is tied to the display
+  (`addUniqueIdAssociationByPort`), removed again at the end.
+- The end: the display released, the app's task on it removed.
+
+## HID (`/dev/uhid`)
+
+- HELLO's uhid cap: `/dev/uhid` could be opened for writing (adbd gives
+  the shell the uhid group, and SELinux lets it, on the versions where
+  scrcpy's UHID keyboard works; older ones refuse it - then HID_OPEN is
+  answered "uhid unavailable"). Only with `control=1`.
+- HID_OPEN: one `open("/dev/uhid")` per device, a UHID_CREATE2 request
+  (little-endian, packed: u32 type 11, name[128], phys[64], uniq[64],
+  u16 descriptor size, u16 bus 0x03 (USB: Android counts it as an
+  external device, and its keyboard layout setting applies), u32 vendor
+  0, u32 product 0, u32 version 0, u32 country 0, the descriptor). Names
+  "axross keyboard" / "axross gamepad", uniq "axross-keyboard" /
+  "axross-gamepad", the same every time (the phone keeps its layout
+  choice). At most 4 devices.
+- The keyboard: the boot keyboard's 8-byte report (modifier bits
+  LeftCtrl, LeftShift, LeftAlt, LeftGUI, RightCtrl, RightShift, RightAlt,
+  RightGUI; a reserved byte; six key usages of the Keyboard/Keypad page
+  0x00..0xFF), the LEDs as an output report (not read). Key repeat is the
+  phone's own (a held key stays in the report).
+- The gamepad: a 15-byte report - u16 LE left stick X, Y, right stick
+  Rx, Ry (0..65535, centre 32768), u16 LE triggers Z (L2), Rz (R2)
+  (0..32767), u16 LE buttons (bit0 A, 1 B, 3 X, 4 Y, 6 L1, 7 R1, 10 back,
+  11 start, 12 guide, 13 L3, 14 R3), then the hat (low 4 bits: 0 centred,
+  1 up, 2 up-right, ... 8 up-left).
+- HID_INPUT: a UHID_INPUT2 request (u32 type 12, u16 size, the report).
+  A report of the wrong size, or for an id that is not open: ERROR. A
+  write that fails: the device is closed and HID (closed) sent.
+- HID_CLOSE, the session's end: UHID_DESTROY and the descriptor closed.
 
 ## Capture and encoding
 
@@ -213,6 +349,18 @@ ACTION_SCROLL with AXIS_HSCROLL/AXIS_VSCROLL = value / 128, SOURCE_MOUSE.
 - MAXSIZE 720: `07 0002 02d0`
 - PING 0x2a: `08 0008 000000000000002a`
 - BYE: `09 0000`
+- HELLO caps video, clock, camera, uhid (0x02c1), version "0.3.0":
+  `01 00 0000000d 0000000000000000 41584d52 0001 02c1 302e332e30`
+- CAMERAS, one camera "0", back, orientation 90, 30 fps, 1920x1080 and
+  640x480: `09 00 00000011 0000000000000000 01 01 30 01 005a 001e 02 0780 0438 0280 01e0`
+- SOURCE camera "0": `0a 00 00000006 0000000000000000 01 00000000 30`
+- SOURCE app display 7 "com.example.app":
+  `0a 00 00000014 0000000000000000 02 00000007 636f6d2e6578616d706c652e617070`
+- HID id 1 opened: `0b 00 00000003 0000000000000000 0001 01`
+- CAMERA "1" at 1280x720: `0a 0006 01 31 0500 02d0`
+- HID_OPEN id 1 keyboard: `0b 0003 0001 01`
+- HID_INPUT id 1, keyboard report Shift+a: `0c 000a 0001 02 00 04 00 00 00 00 00`
+- HID_CLOSE id 1: `0d 0002 0001`
 
 ## Build
 
@@ -230,10 +378,15 @@ turns the dex into the jar; axross-adb-audio's jar is made the same way.
 
 ## What needs a real phone
 
-The JVM tests cover the wire, the arguments, the queue and the pointer
-table. Whether the hidden APIs answer on a given Android version and
+The JVM tests cover the wire, the arguments, the queue, the pointer
+table, the HID descriptors and UHID requests, the camera and size
+choice, the app display's flags per Android version and its density,
+and the `am start` command. Whether the hidden APIs answer on a given Android version and
 vendor build (the virtual display's two ways, InputManagerGlobal or
 InputManager, the encoder's optional keys, that protected windows are
-black) is only known on the phone;
+black) - and the camera (Camera2 under the shell's identity, its indicator), the
+app's display (the flags each version takes, the app started on it,
+input there) and `/dev/uhid` (whether the shell may open it, the layout
+the phone uses) - is only known on the phone;
 each of them fails cleanly (BYE, ERROR or a capability left out of HELLO)
 rather than crashing.

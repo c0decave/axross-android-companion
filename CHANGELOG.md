@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+- axross-adb-mirror (the ADB fast mode's helper, docs/ADB-MIRROR.md)
+  shows more than the main display - each only when the computer asks
+  for it, and only for the session:
+  - **a camera** (`source=camera`, Android 12+, as scrcpy's
+    `--video-source=camera`): front, back or external, a size of its own;
+    CAMERAS lists them, CAMERA switches. Android's camera indicator shows
+    while it is open; the phone's camera access switch still applies;
+  - **one app on a display of its own** (`source=app`, Android 10+, as
+    scrcpy's `--new-display --start-app`): a virtual display with the
+    flags each Android version takes, the app started there with `am
+    start --display`, input routed to that display; the display and the
+    app's task on it go at the session's end;
+  - **HID devices** through `/dev/uhid` (as scrcpy's `--keyboard=uhid`,
+    `--gamepad=uhid`): a keyboard (the phone's own layout setting, its own
+    key repeat) and a gamepad, with the helper's own descriptors; removed
+    at the session's end.
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch
