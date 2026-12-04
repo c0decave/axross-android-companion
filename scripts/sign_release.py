@@ -54,6 +54,12 @@ REPO = "c0decave/axross-android-companion"
 SUMS = "SHA256SUMS"
 SIG = "SHA256SUMS.sig"
 _LINE = re.compile(r"([0-9a-f]{64}) [ *]([A-Za-z0-9][A-Za-z0-9._-]{0,199})")
+# The release's version, the first line of SHA256SUMS and its only comment:
+# axross-android-buddy and axross refuse a companion SHA256SUMS without
+# exactly this one line (as axross's own "# axross-release X.Y.Z"), so a
+# signed list of one release can't be passed off as another's.
+VERSION_PREFIX = "# axross-android-companion "
+_VERSION = re.compile(r"# axross-android-companion ([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-[0-9A-Za-z][0-9A-Za-z.]{0,31})?)")
 
 
 def _crypto():
@@ -105,11 +111,29 @@ def pinned_keys(source: Path = PINS) -> list[bytes]:
     return keys
 
 
+def sums_version(sums: bytes) -> str:
+    """The release version SHA256SUMS names in its first line - exactly one
+    `# axross-android-companion X.Y.Z`, first; any other comment is
+    refused."""
+    lines = [line for line in sums.decode("utf-8").splitlines() if line.strip()]
+    comments = [line for line in lines if line.startswith("#")]
+    if not lines or not lines[0].startswith("#"):
+        sys.exit(f"{SUMS}: its first line is not '{VERSION_PREFIX}X.Y.Z'")
+    if len(comments) != 1:
+        sys.exit(f"{SUMS}: {len(comments)} comment lines, only the one '{VERSION_PREFIX}X.Y.Z' is allowed")
+    match = _VERSION.fullmatch(lines[0])
+    if not match:
+        sys.exit(f"{SUMS}: not a version line: {lines[0][:80]!r}")
+    return match.group(1)
+
+
 def check_sums(sums: bytes) -> dict[str, str]:
-    """SHA256SUMS' entries (name: digest); any other line is refused."""
+    """SHA256SUMS' entries (name: digest) after its version line; any other
+    line is refused."""
+    sums_version(sums)
     listed = {}
     for line in sums.decode("utf-8").splitlines():
-        if not line.strip():
+        if not line.strip() or _VERSION.fullmatch(line):
             continue
         match = _LINE.fullmatch(line)
         if not match:
@@ -196,6 +220,8 @@ def release(tag: str, key, trusted: list[bytes], repo: str, publish: bool,
         gh("release", "download", tag, "--repo", repo, "--pattern", SUMS, "--dir", tmp)
         sums = (folder / SUMS).read_bytes()
         listed = check_sums(sums)
+        if sums_version(sums) != tag[1:]:
+            sys.exit(f"{SUMS} names {sums_version(sums)}, not the tag's {tag[1:]}")
         names = gh("release", "view", tag, "--repo", repo, "--json", "assets",
                    "--jq", ".assets[].name", capture=True).split()
         files = [n for n in names if n not in (SUMS, SIG)]
@@ -226,7 +252,8 @@ def self_test() -> int:
     """Signs and checks with keys made in memory: no key file is read."""
     _, private_type, _ = _crypto()
     good, other = private_type.generate(), private_type.generate()
-    sums = (b"%s  axross-android-companion-0.3.0.apk\n" % (b"a" * 64)
+    sums = (b"# axross-android-companion 0.3.0\n"
+            + b"%s  axross-android-companion-0.3.0.apk\n" % (b"a" * 64)
             + b"%s *axross-adb-audio-0.3.0.jar\n" % (b"b" * 64))
     trusted = [public_raw(good)]
     signature = sign(sums, good, trusted)
@@ -244,6 +271,19 @@ def self_test() -> int:
     assert refused(lambda: verify(sums, signature, [public_raw(other)])), "another key passed"
     assert refused(lambda: sign(b"not a sums line\n", good, trusted)), "a bad line signed"
     assert refused(lambda: check_sums(b"")), "an empty SUMS passed"
+    # the version line: exactly one, first, the only comment
+    assert sums_version(sums) == "0.3.0"
+    body = sums.split(b"\n", 1)[1]
+    assert refused(lambda: check_sums(body)), "a SUMS without its version line passed"
+    assert refused(lambda: check_sums(body + b"# axross-android-companion 0.3.0\n")), \
+        "a version line that is not first passed"
+    assert refused(lambda: check_sums(sums + b"# axross-android-companion 0.3.1\n")), \
+        "two version lines passed"
+    assert refused(lambda: check_sums(sums.replace(b"\n", b"\n# note\n", 1))), \
+        "another comment passed"
+    assert refused(lambda: check_sums(b"# axross-release 0.3.0\n" + body)), \
+        "another project's version line passed"
+    assert sums_version(b"# axross-android-companion 0.3.0-rc.1\n" + body) == "0.3.0-rc.1"
     # an unpinned key is refused before any network call (gh is never run)
     calls = []
     real_gh = globals()["gh"]

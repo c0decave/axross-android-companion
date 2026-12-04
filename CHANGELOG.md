@@ -141,7 +141,10 @@ all messages"). Also revision 5, also ignorable by a client of revision 4:
   (`SHA256SUMS.sig`, `scripts/sign_release.py`, its public half in
   `security/release-keys.txt`): axross-android-buddy and axross deliver the
   companion's updates from the computer - the app keeps no internet
-  permission. No release is built while no key is pinned.
+  permission. No release is built while no key is pinned. Its first line
+  names the release, `# axross-android-companion X.Y.Z` - the only comment
+  allowed; the buddy and axross refuse a companion `SHA256SUMS` without it
+  (`scripts/ci/test_sign_release.py`, run by build.sh, checks the rules).
 
 ## 0.2.1 (2026-12-03)
 

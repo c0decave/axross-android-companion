@@ -212,7 +212,10 @@ The steps:
    builds the three ADB helpers' jars (`axross-adb-audio`,
    `axross-adb-mirror`, `axross-adb-display`; `scripts/ci/build_helper.sh`)
    each twice from clean (the same bytes), writes `SHA256SUMS` over the APK
-   and the three jars (and refuses any missing or other file), attests the provenance and makes a
+   and the three jars (and refuses any missing or other file) - its first
+   line `# axross-android-companion X.Y.Z`, the only comment, which
+   axross-android-buddy and axross require (`sign_release.py` refuses a
+   `SHA256SUMS` without it, or naming another version than the tag), attests the provenance and makes a
    **draft** release with the files and `SHA256SUMS`.
 3. On your own machine, with the companion release key:
    `python3 scripts/sign_release.py release vX.Y.Z --key PATH/companion-release-key`

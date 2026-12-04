@@ -83,6 +83,8 @@ else
     echo "dependency verification: no $METADATA yet (written at the end of this job)"
 fi
 
+# the release's SHA256SUMS rules (its version line), no key needed
+python3 -I scripts/ci/test_sign_release.py
 gradle_run tests 1 testDebugUnitTest
 gradle_run apk 1 assembleDebug
 # the ADB helpers: each one's tests, its jar built twice from clean and

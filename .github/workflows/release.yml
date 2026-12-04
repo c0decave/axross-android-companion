@@ -187,12 +187,17 @@ jobs:
           [ "$found" = "$want" ] || { echo "::error::release/ holds other files: $found"; exit 1; }
       - name: The files and their SHA-256 sums
         run: |
-          (cd release && sha256sum -- * > SHA256SUMS)
+          # (the first line names the release: axross-android-buddy and
+          # axross refuse a companion SHA256SUMS without exactly this one
+          # comment; the attestation takes the sums without it)
+          (cd release && sha256sum -- * > "$RUNNER_TEMP/plain-sums")
+          { printf '# axross-android-companion %s\n' "$VERSION"; cat "$RUNNER_TEMP/plain-sums"; } > release/SHA256SUMS
           cat release/SHA256SUMS
+          python3 -I -c 'import importlib.util as u, sys; s = u.spec_from_file_location("s", "scripts/sign_release.py"); m = u.module_from_spec(s); s.loader.exec_module(m); v = m.sums_version(open("release/SHA256SUMS", "rb").read()); m.check_sums(open("release/SHA256SUMS", "rb").read()); sys.exit(0 if v == sys.argv[1] else "SHA256SUMS names " + v)' "$VERSION"
       - name: Provenance (SLSA, by GitHub's attestations) for every file
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: release/SHA256SUMS
+          subject-checksums: ${{ runner.temp }}/plain-sums
       - name: The notes, from the CHANGELOG's section for this version
         run: |
           awk -v v="$VERSION" '
