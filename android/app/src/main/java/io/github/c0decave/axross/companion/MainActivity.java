@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     private Switch shareSwitch;
     private Switch notificationsSwitch;
     private Switch keepAwakeSwitch;
+    private Switch chatCopySwitch;
     private final java.util.Map<String, android.widget.CheckBox> mirrorBoxes = new java.util.LinkedHashMap<>();
     /** refresh() sets the switches: not a change by the user. */
     private boolean refreshing;
@@ -214,6 +215,27 @@ public final class MainActivity extends Activity {
         });
         box.addView(access);
 
+        // revision 5: the SMS apps' chats (RCS) kept from their notifications
+        TextView chatTitle = new TextView(this);
+        chatTitle.setText(R.string.chat_copy_title);
+        chatTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        chatTitle.setPadding(0, pad, 0, pad / 4);
+        box.addView(chatTitle);
+        chatCopySwitch = optInSwitch(R.string.optin_chat_copy, OptIns.CHAT_COPY, pad);
+        box.addView(chatCopySwitch);
+        TextView chatNote = new TextView(this);
+        chatNote.setText(R.string.chat_copy_note);
+        chatNote.setPadding(0, pad / 4, 0, 0);
+        box.addView(chatNote);
+        Button chatClear = new Button(this);
+        chatClear.setText(R.string.chat_copy_clear);
+        chatClear.setFilterTouchesWhenObscured(true);
+        chatClear.setOnClickListener(v -> {
+            ChatCopy.clear(this);
+            android.widget.Toast.makeText(this, R.string.chat_copy_cleared, android.widget.Toast.LENGTH_SHORT).show();
+        });
+        box.addView(chatClear);
+
         TextView privacy = new TextView(this);
         privacy.setText(R.string.privacy);
         privacy.setPadding(0, pad, 0, 0);
@@ -226,6 +248,7 @@ public final class MainActivity extends Activity {
         switches.put(OptIns.SHARE, shareSwitch);
         switches.put(OptIns.NOTIFICATIONS, notificationsSwitch);
         switches.put(OptIns.KEEP_AWAKE, keepAwakeSwitch);
+        switches.put(OptIns.CHAT_COPY, chatCopySwitch);
 
         scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -344,6 +367,7 @@ public final class MainActivity extends Activity {
         shareSwitch.setChecked(OptIns.on(this, OptIns.SHARE));
         notificationsSwitch.setChecked(OptIns.on(this, OptIns.NOTIFICATIONS));
         keepAwakeSwitch.setChecked(OptIns.on(this, OptIns.KEEP_AWAKE));
+        chatCopySwitch.setChecked(OptIns.on(this, OptIns.CHAT_COPY));
         java.util.List<String> mirrored = OptIns.mirrored(this);
         for (java.util.Map.Entry<String, android.widget.CheckBox> e : mirrorBoxes.entrySet()) {
             e.getValue().setChecked(mirrored.contains(e.getKey()));

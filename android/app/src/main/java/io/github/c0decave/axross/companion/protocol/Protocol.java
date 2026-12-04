@@ -24,7 +24,11 @@ public final class Protocol {
      * events notification.posted / notification.removed), the switches
      * clipboard_read, share and notifications, and their capabilities; 5
      * (companion 0.3.0) - telephony.info, the radio's state per SIM
-     * (READ_PHONE_STATE only: no cell identities), and its capability.
+     * (READ_PHONE_STATE only: no cell identities), and its capability;
+     * messages.stats (counts of the message store and of what the provider
+     * keeps from the companion), threads of orphaned messages in
+     * threads.list, MMS "m_type"; the switch chat_copy with chats.list and
+     * chats.clear, and the capabilities messages.stats and chats.
      */
     public static final int REVISION = 5;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
@@ -71,7 +75,10 @@ public final class Protocol {
             // ShellStartActivity's show_optin - it only shows, never sets)
             "optins.show",
             // revision 5: the radio's state (READ_PHONE_STATE, no switch)
-            "telephony.info"));
+            "telephony.info",
+            // revision 5: what the message store has and what of it can be
+            // read (counts only); the kept copy of the SMS apps' chats
+            "messages.stats", "chats"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
@@ -83,7 +90,9 @@ public final class Protocol {
             // mirroring messenger notifications
             "clipboard_read", "share", "notifications",
             // review 4: the screen kept on while the computer controls it
-            "keep_awake"));
+            "keep_awake",
+            // revision 5: the SMS apps' chat notifications kept (RCS), encrypted
+            "chat_copy"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(

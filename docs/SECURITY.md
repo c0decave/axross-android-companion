@@ -127,6 +127,19 @@ each is enforced.
 - **Screen security is respected.** An app's FLAG_SECURE windows are black
   to the capture; `window.foreground` only says which app is in front so
   the computer can explain it. Nothing works around it.
+- **The chat copy (revision 5) is opt-in and encrypted.** Only with the
+  switch "Keep a copy of new chat messages" on (off by default) and
+  notification access given: the MessagingStyle messages of Google
+  Messages' and Samsung Messages' notifications (conversation title,
+  sender name or "self", text cut to 4000, time) are kept in
+  `no_backup/chat_copy.bin`, AES-256-GCM under a key generated in the
+  Android keystore (alias `axross-chat-copy`, never exported); at most
+  5000 messages, none older than 30 days; written atomically on the
+  copy's own thread, never logged. Conversations are named to the
+  computer by an HMAC under a random key kept inside the encrypted file.
+  Turning the switch off, the app's "Delete the kept chat messages" and
+  `chats.clear` delete the file and the key. `chats.list` needs the
+  switch on. Only messages posted after the switch went on are kept.
 - **The notification mirror is narrow.** Only with notification access
   given by the user in Settings, the switch on, and only for the apps the
   user ticks in the app; only title and text as Android gives them to a

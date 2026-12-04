@@ -8,6 +8,7 @@ import android.net.Uri;
 import io.github.c0decave.axross.companion.protocol.ErrorCode;
 import io.github.c0decave.axross.companion.protocol.Json;
 import io.github.c0decave.axross.companion.protocol.MessageOrder;
+import io.github.c0decave.axross.companion.protocol.MessageStats;
 import io.github.c0decave.axross.companion.protocol.Protocol;
 import io.github.c0decave.axross.companion.protocol.RequestException;
 import io.github.c0decave.axross.companion.protocol.Requests;
@@ -72,7 +73,7 @@ final class SmsStore {
         Map<Long, String> canonical = canonicalAddresses();
         Map<String, Contacts.Match> names = new HashMap<>();
         List<Object> out = new ArrayList<>();
-        boolean more;
+        int count;
         Cursor c;
         try {
             c = query(THREADS_SIMPLE, null, null, "date DESC");
@@ -83,9 +84,9 @@ final class SmsStore {
             L.w("the simple threads query failed; using the SMS conversations", e);
             return threadsFallback(offset, limit, unread, names);
         }
+        List<Long> ids = new ArrayList<>();
         try {
-            int count = c.getCount();
-            more = count > offset + limit;
+            count = c.getCount();
             if (offset < count && c.moveToPosition(offset)) {
                 do {
                     long id = getLong(c, "_id", 0);
@@ -100,27 +101,170 @@ final class SmsStore {
                             "error", getLong(c, "error", 0) != 0,
                             "archived", getLong(c, "archived", 0) != 0);
                     List<Object> recipients = new ArrayList<>();
-                    String ids = getString(c, "recipient_ids");
-                    if (ids != null) {
-                        for (String rid : ids.trim().split("\\s+")) {
-                            try {
-                                String address = canonical.get(Long.parseLong(rid));
-                                if (address != null) {
-                                    recipients.add(recipient(address, names));
-                                }
-                            } catch (NumberFormatException ignored) {
-                                // (not an id)
-                            }
+                    for (String address : canonicalOf(getString(c, "recipient_ids"), canonical)) {
+                        recipients.add(recipient(address, names));
+                    }
+                    if (recipients.isEmpty()) {
+                        // (review CM-L2: canonical addresses unreadable - since
+                        // Android 14 also those of a SIM this user is not
+                        // given: the thread's own newest message says who)
+                        String address = newestAddress(id);
+                        if (address != null) {
+                            recipients.add(recipient(address, names));
+                            t.put("recipients_from", "messages");
                         }
                     }
                     t.put("recipients", recipients);
                     out.add(t);
                 } while (out.size() < limit && c.moveToNext());
             }
+            if (offset + limit >= count) {
+                // (the orphans below need every id of the table)
+                c.moveToPosition(-1);
+                while (c.moveToNext()) {
+                    ids.add(getLong(c, "_id", 0));
+                }
+            }
         } finally {
             c.close();
         }
+        boolean more = count > offset + limit;
+        if (!more) {
+            // past the threads table: messages whose thread_id names no
+            // thread (an app that wrote its own thread_id: SmsProvider
+            // keeps a given one) - listed as threads of their own, else
+            // nothing would ever show them
+            List<Map<String, Object>> orphans = orphanThreads(new java.util.HashSet<>(ids), unread);
+            int[] r = MessageStats.orphanRange(count, orphans.size(), offset, limit);
+            for (int i = r[0]; i < r[1] && out.size() < limit; i++) {
+                Map<String, Object> o = orphans.get(i);
+                List<Object> recipients = new ArrayList<>();
+                String address = newestAddress((Long) o.get("id"));
+                if (address != null) {
+                    recipients.add(recipient(address, names));
+                }
+                o.put("recipients", recipients);
+                out.add(o);
+            }
+            more = count + orphans.size() > offset + limit;
+        }
         return Json.obj("threads", out, "next_offset", more ? (Object) (long) (offset + limit) : Json.NULL);
+    }
+
+    /** The canonical addresses of a thread's recipient_ids (those known). */
+    static List<String> canonicalOf(String recipientIds, Map<Long, String> canonical) {
+        List<String> out = new ArrayList<>();
+        if (recipientIds == null) {
+            return out;
+        }
+        for (String rid : recipientIds.trim().split("\\s+")) {
+            try {
+                String address = canonical.get(Long.parseLong(rid));
+                if (address != null) {
+                    out.add(address);
+                }
+            } catch (NumberFormatException ignored) {
+                // (not an id)
+            }
+        }
+        return out;
+    }
+
+    /** The address of a thread's newest SMS, else of its newest MMS's sender or recipient; null if none. */
+    private String newestAddress(long threadId) {
+        String t = Long.toString(threadId);
+        try {
+            Cursor c = query(SMS, new String[] {"address"}, MessageOrder.none().and("thread_id = ?", t), "date DESC");
+            try {
+                while (c.moveToNext()) {
+                    String a = c.getString(0);
+                    if (a != null && !a.isEmpty()) {
+                        return a;
+                    }
+                }
+            } finally {
+                c.close();
+            }
+            Cursor m = query(MMS, new String[] {"_id", "msg_box"}, MessageOrder.none().and("thread_id = ?", t),
+                    "date DESC");
+            try {
+                if (m.moveToFirst()) {
+                    // (received: its sender; sent: its first recipient)
+                    String want = m.getInt(1) == 1 ? "from" : "to";
+                    for (Object o : mmsAddresses(m.getLong(0))) {
+                        Map<?, ?> a = (Map<?, ?>) o;
+                        if (want.equals(a.get("role"))) {
+                            return (String) a.get("address");
+                        }
+                    }
+                }
+            } finally {
+                m.close();
+            }
+        } catch (RequestException | RuntimeException e) {
+            L.w("a thread's newest address could not be read", e);
+        }
+        return null;
+    }
+
+    /**
+     * Threads of the messages whose thread_id is not in the threads table:
+     * one entry each, newest first, flagged {@code "orphan": true}.
+     */
+    private List<Map<String, Object>> orphanThreads(java.util.Set<Long> known, Map<Long, Long> unread)
+            throws RequestException {
+        Map<Long, long[]> found = new HashMap<>();
+        scanThreadIds(SMS, 1, known, found);
+        try {
+            scanThreadIds(MMS, 1000, known, found);
+        } catch (RuntimeException e) {
+            L.w("MMS could not be read for orphans", e);
+        }
+        List<Long> order = new ArrayList<>(found.keySet());
+        java.util.Collections.sort(order, (a, b) -> {
+            int x = Long.compare(found.get(b)[1], found.get(a)[1]);
+            return x != 0 ? x : Long.compare(b, a);
+        });
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Long id : order) {
+            if (out.size() >= 1000) {
+                break;
+            }
+            long u = unread.containsKey(id) ? unread.get(id) : 0L;
+            // (recipients: filled in for the page's own, by the caller)
+            out.add(Json.obj("id", id, "date", found.get(id)[1], "message_count", found.get(id)[0],
+                    "unread_count", u, "snippet", null, "read", u == 0, "has_attachment", false, "error", false,
+                    "archived", false, "recipients", new ArrayList<Object>(), "recipients_from", "messages",
+                    "orphan", true));
+        }
+        return out;
+    }
+
+    /** Counts and newest date (ms) per thread_id not in {@code known} (thread ids of 1 and up). */
+    private void scanThreadIds(Uri uri, long dateScale, java.util.Set<Long> known, Map<Long, long[]> found)
+            throws RequestException {
+        MessageOrder.Selection sel = MessageOrder.none().and("thread_id > 0");
+        if (uri == MMS) {
+            sel = sel.and(MessageStats.MMS_LISTED);
+        }
+        Cursor c = query(uri, new String[] {"thread_id", "date"}, sel, null);
+        try {
+            while (c.moveToNext()) {
+                long t = c.getLong(0);
+                if (known.contains(t)) {
+                    continue;
+                }
+                long[] f = found.get(t);
+                if (f == null) {
+                    f = new long[2];
+                    found.put(t, f);
+                }
+                f[0]++;
+                f[1] = Math.max(f[1], c.getLong(1) * dateScale);
+            }
+        } finally {
+            c.close();
+        }
     }
 
     private Map<String, Object> threadsFallback(int offset, int limit, Map<Long, Long> unread,
@@ -211,6 +355,97 @@ final class SmsStore {
             L.w("the canonical addresses could not be read", e);
         }
         return out;
+    }
+
+    // -- messages.stats (revision 5) ----------------------------------------------------------
+
+    /**
+     * messages.stats: what the provider has and what of it the companion
+     * can read - counts only, never a text, number or name. One pass over
+     * the threads table and over the SMS and MMS rows the companion may
+     * read (four columns each).
+     */
+    Map<String, Object> stats(Map<String, Object> context) throws RequestException {
+        MessageStats s = new MessageStats();
+        Map<Long, String> canonical = canonicalAddresses();
+        Cursor t;
+        try {
+            t = query(THREADS_SIMPLE, null, null, "date DESC");
+        } catch (RequestException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            L.w("the simple threads query failed (stats)", e);
+            t = null;
+        }
+        if (t != null) {
+            try {
+                while (t.moveToNext()) {
+                    s.thread(getLong(t, "_id", 0), getLong(t, "message_count", 0), getLong(t, "archived", 0) != 0,
+                            !canonicalOf(getString(t, "recipient_ids"), canonical).isEmpty());
+                }
+            } finally {
+                t.close();
+            }
+        }
+        Cursor c = queryNarrow(SMS, new String[] {"thread_id", "type", "date", "sub_id"});
+        try {
+            int sub = c.getColumnIndex("sub_id");
+            while (c.moveToNext()) {
+                s.sms(c.isNull(0) ? null : c.getLong(0), c.getInt(1), c.isNull(2) ? 0 : c.getLong(2),
+                        sub < 0 || c.isNull(sub) ? null : c.getLong(sub));
+            }
+        } finally {
+            c.close();
+        }
+        try {
+            Cursor m = queryNarrow(MMS, new String[] {"thread_id", "msg_box", "m_type", "date", "sub_id"});
+            try {
+                int sub = m.getColumnIndex("sub_id");
+                while (m.moveToNext()) {
+                    s.mms(m.isNull(0) ? null : m.getLong(0), m.getInt(1), m.isNull(2) ? null : m.getInt(2),
+                            m.isNull(3) ? 0 : m.getLong(3), sub < 0 || m.isNull(sub) ? null : m.getLong(sub));
+                }
+            } finally {
+                m.close();
+            }
+        } catch (RuntimeException e) {
+            L.w("MMS could not be counted", e);
+        }
+        Map<String, Object> out = s.result(context);
+        out.put("vendor", Json.obj("deleted", vendorCount("deleted"), "hidden", vendorCount("hidden")));
+        out.put("canonical_addresses", (long) canonical.size());
+        return out;
+    }
+
+    /** A query of a few columns; without sub_id when the provider lacks it (before Android 5.1, some vendors). */
+    private Cursor queryNarrow(Uri uri, String[] columns) throws RequestException {
+        try {
+            return query(uri, columns, null, null);
+        } catch (RequestException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            String[] fewer = java.util.Arrays.copyOf(columns, columns.length - 1);
+            return query(uri, fewer, null, null);
+        }
+    }
+
+    /**
+     * How many readable SMS a vendor's own column marks (Samsung's
+     * {@code deleted} / {@code hidden}, if the provider has them): null when
+     * it has no such column.
+     */
+    private Object vendorCount(String column) {
+        try {
+            Cursor c = query(SMS, new String[] {"_id"}, MessageOrder.none().and(column + " = 1"), null);
+            try {
+                return (long) c.getCount();
+            } finally {
+                c.close();
+            }
+        } catch (RequestException | RuntimeException e) {
+            // (no such column: the usual case)
+            return null;
+        }
     }
 
     // -- messages ---------------------------------------------------------------------------
@@ -331,7 +566,9 @@ final class SmsStore {
         List<Map<String, Object>> out = new ArrayList<>();
         Cursor c;
         try {
-            c = query(MMS, ALL_COLUMNS, sel, "date DESC, _id DESC");
+            // (messages only: never a delivery or read report, m_type 134
+            // and 136, which Android keeps in the same table)
+            c = query(MMS, ALL_COLUMNS, sel.and(MessageStats.MMS_LISTED), "date DESC, _id DESC");
         } catch (RequestException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -361,6 +598,8 @@ final class SmsStore {
                 "read", getLong(c, "read", 0) != 0,
                 "seen", getLong(c, "seen", 0) != 0,
                 "subject", getString(c, "sub"),
+                // (revision 5: 128 sent, 132 received, 130 not downloaded yet)
+                "m_type", getLong(c, "m_type", 0),
                 "addresses", mmsAddresses(id));
         List<Map<String, Object>> parts = parts(id);
         StringBuilder text = new StringBuilder();
@@ -443,15 +682,16 @@ final class SmsStore {
                 mime = mime == null ? "application/octet-stream" : mime.toLowerCase(java.util.Locale.ROOT);
                 boolean hasData = getString(c, "_data") != null;
                 Object text = Json.NULL;
+                long chset = getLong(c, "chset", -1);
                 if ("text/plain".equals(mime) || "application/smil".equals(mime)) {
                     String t = getString(c, "text");
                     if (t == null && hasData) {
                         byte[] b = partBytes(id, 1024 * 1024);
-                        t = b == null ? null : new String(b, StandardCharsets.UTF_8);
+                        // (review CM-L4: in the part's own charset)
+                        t = b == null ? null : new String(b, io.github.c0decave.axross.companion.protocol.Charsets.of(chset));
                     }
                     text = t == null ? Json.NULL : t;
                 }
-                long chset = getLong(c, "chset", -1);
                 out.add(Json.obj("part_id", id, "mime", mime, "name", getString(c, "name"), "filename", getString(c, "fn"),
                         "content_id", getString(c, "cid"), "charset", chset < 0 ? null : (Object) chset, "text", text,
                         "has_data", hasData));

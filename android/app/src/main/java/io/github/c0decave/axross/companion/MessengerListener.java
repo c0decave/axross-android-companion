@@ -82,6 +82,11 @@ public final class MessengerListener extends NotificationListenerService {
         super.onListenerDisconnected();
     }
 
+    /** Whether Android has bound the listener (notification access given). */
+    static boolean connected() {
+        return instance != null;
+    }
+
     /** The switch went off (or the listener away): nothing is kept. */
     static void forgetAll() {
         synchronized (KEPT) {
@@ -155,6 +160,9 @@ public final class MessengerListener extends NotificationListenerService {
         if (sbn == null) {
             return;
         }
+        // revision 5: the SMS apps' chats kept (their own switch; whether a
+        // computer listens or not - that is the point of it)
+        ChatCopy.capture(this, sbn);
         // (the check, the keeping and the event under one lock with the
         // switch's forgetAll: nothing is kept or sent once it is off - J4-5)
         synchronized (KEPT) {

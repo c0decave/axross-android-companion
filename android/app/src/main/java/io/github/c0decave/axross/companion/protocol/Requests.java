@@ -113,6 +113,18 @@ public final class Requests {
         }
     }
 
+    /** Revision 5: chats.list's page (the kept chat copy, newest first). */
+    public static final class ChatsList {
+        public final int limit;
+        /** 0: from the newest; else the ids below it. */
+        public final long before;
+
+        ChatsList(int limit, long before) {
+            this.limit = limit;
+            this.before = before;
+        }
+    }
+
     public static final class Search {
         public final String query;
         /** 0: all threads. */
@@ -284,7 +296,13 @@ public final class Requests {
             case "status":
             case "subscriptions.list":
             case "telephony.info":
+            // revision 5: counts of the message store; the kept chat copy
+            case "messages.stats":
+            case "chats.clear":
                 return NONE;
+            case "chats.list":
+                return new ChatsList(p.optInt("limit", 500, 1, ChatStore.MAX_PAGE),
+                        p.optLong("before", 0, 0, Params.MAX_ID));
             case "contacts.list":
                 return new Page(p.optInt("offset", 0, 0, 10_000_000), p.optInt("limit", 500, 1, 1000));
             case "contacts.photo":

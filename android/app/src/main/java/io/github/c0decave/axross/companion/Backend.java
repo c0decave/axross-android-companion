@@ -106,13 +106,13 @@ final class Backend implements Session.Handler {
         }
     }
 
+    /** An authenticated session is subscribed to the event (as broadcast sends it: review CM-L1). */
     boolean anySubscribed(String event) {
+        List<boolean[]> sessions = new ArrayList<>();
         for (Session s : service.sessions()) {
-            if (s.subscribedTo(event)) {
-                return true;
-            }
+            sessions.add(new boolean[] {s.authenticated(), s.subscribedTo(event)});
         }
-        return false;
+        return io.github.c0decave.axross.companion.protocol.Messenger.anyListening(sessions);
     }
 
     @Override
@@ -185,6 +185,12 @@ final class Backend implements Session.Handler {
         clipboardLimits.remove(session.number);
         exporter.closed(session);
         service.sessionClosed(session);
+        // (review CM-L1, 012-privacy I2) what was mirrored for a computer is
+        // not kept for the next one: the last listening session gone, the
+        // mirror forgets (sessionClosed removed this one first)
+        if (!anySubscribed("notification.posted")) {
+            MessengerListener.forgetAll();
+        }
     }
 
     @Override
@@ -208,6 +214,26 @@ final class Backend implements Session.Handler {
             case "telephony.info":
                 // revision 5: the radio's state, READ_PHONE_STATE only
                 call.ok(Radio.info(service));
+                return;
+            case "messages.stats":
+                // revision 5: what the phone has and what the companion may
+                // read of it - counts only
+                Perms.require(service, "READ_SMS");
+                call.ok(store.stats(statsContext()));
+                return;
+            case "chats.list": {
+                // revision 5: the kept copy of the SMS apps' chats (RCS)
+                requireChatCopy();
+                Requests.ChatsList p = (Requests.ChatsList) v;
+                Map<String, Object> page = ChatCopy.page(service, p.limit, p.before);
+                page.put("listening", MessengerListener.connected());
+                call.ok(page);
+                return;
+            }
+            case "chats.clear":
+                requireChatCopy();
+                ChatCopy.clear(service);
+                call.ok(Json.obj());
                 return;
             case "contacts.list": {
                 Requests.Page p = (Requests.Page) v;
@@ -308,6 +334,78 @@ final class Backend implements Session.Handler {
                     return;
                 }
                 throw new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method");
+        }
+    }
+
+    private void requireChatCopy() throws RequestException {
+        if (!OptIns.on(service, OptIns.CHAT_COPY)) {
+            throw new RequestException(ErrorCode.OPT_IN_REQUIRED, "this is switched off on the phone",
+                    Json.obj("optin", OptIns.CHAT_COPY));
+        }
+    }
+
+    /**
+     * messages.stats' facts about the phone (counts and flags only): why
+     * the provider may give the companion less than the phone has
+     * (docs/PROTOCOL.md, messages.stats).
+     */
+    private Map<String, Object> statsContext() {
+        boolean isDefault = Perms.isDefaultSmsApp(service);
+        Object managed = null;
+        Object profiles = null;
+        android.os.UserManager um = service.getSystemService(android.os.UserManager.class);
+        if (um != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    managed = um.isManagedProfile();
+                }
+                profiles = (long) um.getUserProfiles().size();
+            } catch (RuntimeException e) {
+                L.w("the profiles could not be read", e);
+            }
+        }
+        return Json.obj(
+                "android", Json.obj("sdk_int", (long) Build.VERSION.SDK_INT, "release", Build.VERSION.RELEASE),
+                "default_sms_app", isDefault,
+                "default_sms_package", Perms.defaultSmsPackage(service),
+                // (ProviderUtil.isAccessRestricted: since Android 6 the
+                // provider gives an app that is not the default SMS app only
+                // sent and received SMS, and sent and received, downloaded MMS)
+                "restricted", !isDefault && Build.VERSION.SDK_INT >= 23,
+                // (ProviderUtil.getSelectionBySubIds, Android 14: rows of SIMs
+                // not associated with this user are left out for every app)
+                "sub_filter", Build.VERSION.SDK_INT >= 34,
+                "profile", Json.obj("managed", managed, "profiles", profiles),
+                "read_sms_op", readSmsOp(),
+                "chat_copy", Json.obj("on", OptIns.on(service, OptIns.CHAT_COPY), "kept", ChatCopy.kept(service),
+                        "listening", MessengerListener.connected()));
+    }
+
+    /** The READ_SMS app-op's mode ("ignore": Android answers with empty lists, no error). */
+    private String readSmsOp() {
+        try {
+            android.app.AppOpsManager ops = service.getSystemService(android.app.AppOpsManager.class);
+            if (ops == null) {
+                return "unknown";
+            }
+            int uid = android.os.Process.myUid();
+            int mode = Build.VERSION.SDK_INT >= 29
+                    ? ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_READ_SMS, uid, service.getPackageName())
+                    : ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_READ_SMS, uid, service.getPackageName());
+            switch (mode) {
+                case android.app.AppOpsManager.MODE_ALLOWED:
+                    return "allow";
+                case android.app.AppOpsManager.MODE_IGNORED:
+                    return "ignore";
+                case android.app.AppOpsManager.MODE_ERRORED:
+                    return "deny";
+                case android.app.AppOpsManager.MODE_DEFAULT:
+                    return "default";
+                default:
+                    return "other";
+            }
+        } catch (RuntimeException e) {
+            return "unknown";
         }
     }
 

@@ -66,6 +66,30 @@
     "$ref": "#/$defs/telephony.info.result"
    }
   },
+  "messages.stats": {
+   "params": {
+    "$ref": "#/$defs/messages.stats.params"
+   },
+   "result": {
+    "$ref": "#/$defs/messages.stats.result"
+   }
+  },
+  "chats.list": {
+   "params": {
+    "$ref": "#/$defs/chats.list.params"
+   },
+   "result": {
+    "$ref": "#/$defs/chats.list.result"
+   }
+  },
+  "chats.clear": {
+   "params": {
+    "$ref": "#/$defs/chats.clear.params"
+   },
+   "result": {
+    "$ref": "#/$defs/chats.clear.result"
+   }
+  },
   "contacts.list": {
    "params": {
     "$ref": "#/$defs/contacts.list.params"
@@ -910,6 +934,10 @@
     },
     "locked": {
      "type": "boolean"
+    },
+    "m_type": {
+     "type": "integer",
+     "description": "Revision 5: 128 sent, 132 received, 130 not downloaded yet (only the default SMS app sees those). Delivery and read reports (134, 136) are not listed."
     }
    },
    "required": [
@@ -1016,6 +1044,16 @@
      "items": {
       "$ref": "#/$defs/Recipient"
      }
+    },
+    "orphan": {
+     "type": "boolean",
+     "description": "Revision 5: messages whose thread_id names no thread, listed as a thread of their own (after the threads table's)."
+    },
+    "recipients_from": {
+     "enum": [
+      "messages"
+     ],
+     "description": "Revision 5: the recipients are the thread's newest message's address (its canonical addresses could not be read)."
     }
    },
    "required": [
@@ -1838,6 +1876,404 @@
     "voice_network_type",
     "signal"
    ]
+  },
+  "messages.stats.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "messages.stats.result": {
+   "type": "object",
+   "description": "Revision 5. Counts only: never a text, a number or a name. What the phone's message store has, what of it the companion may read, and why the rest is not readable.",
+   "properties": {
+    "android": {
+     "type": "object",
+     "properties": {
+      "sdk_int": {
+       "type": "integer"
+      },
+      "release": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "sdk_int",
+      "release"
+     ]
+    },
+    "default_sms_app": {
+     "type": "boolean"
+    },
+    "default_sms_package": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "restricted": {
+     "type": "boolean",
+     "description": "The provider gives the companion its restricted views (not the default SMS app, Android 6+): SMS of type 1 and 2, MMS of box 1 and 2 that are downloaded."
+    },
+    "sub_filter": {
+     "type": "boolean",
+     "description": "Android 14+: SMS, MMS and canonical addresses are filtered by the SIMs associated with the companion's user/profile."
+    },
+    "profile": {
+     "type": "object",
+     "properties": {
+      "managed": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "profiles": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "read_sms_op": {
+     "enum": [
+      "allow",
+      "ignore",
+      "deny",
+      "default",
+      "other",
+      "unknown"
+     ]
+    },
+    "threads": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "message_count_sum": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "count_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "empty": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "none_readable": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "partly_readable": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "archived": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_recipients": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "message_count_sum",
+      "count_zero",
+      "empty",
+      "none_readable",
+      "partly_readable"
+     ]
+    },
+    "sms": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "by_type": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "sub_ids": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "date_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_thread": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "by_type"
+     ]
+    },
+    "mms": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "listed": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "by_box": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "by_type": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "sub_ids": {
+       "type": "object",
+       "description": "Counts by the provider's value (its decimal text, or \"unknown\")."
+      },
+      "date_zero": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_thread": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "total",
+      "by_box",
+      "by_type"
+     ]
+    },
+    "orphans": {
+     "type": "object",
+     "properties": {
+      "threads": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "messages": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "threads",
+      "messages"
+     ]
+    },
+    "hidden": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "sum(message_count) of the threads minus what the same rule counts of the rows the companion could read: messages the provider keeps from it."
+    },
+    "vendor": {
+     "type": "object",
+     "properties": {
+      "deleted": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "hidden": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    },
+    "canonical_addresses": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "chat_copy": {
+     "type": "object",
+     "properties": {
+      "on": {
+       "type": "boolean"
+      },
+      "kept": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "listening": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "on",
+      "kept"
+     ]
+    }
+   },
+   "required": [
+    "android",
+    "default_sms_app",
+    "restricted",
+    "sub_filter",
+    "threads",
+    "sms",
+    "mms",
+    "orphans",
+    "hidden",
+    "chat_copy"
+   ]
+  },
+  "ChatMessage": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "app": {
+     "type": "string"
+    },
+    "conversation": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "sender": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 200
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "null: the phone's own user"
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4000
+    },
+    "when": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "group": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "app",
+    "conversation",
+    "title",
+    "sender",
+    "text",
+    "when",
+    "group"
+   ]
+  },
+  "chats.list.params": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    },
+    "before": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "chats.list.result": {
+   "type": "object",
+   "properties": {
+    "messages": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ChatMessage"
+     }
+    },
+    "next": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "minimum": 1
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "kept": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "keep_days": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "listening": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "messages",
+    "next",
+    "kept",
+    "keep_days",
+    "max"
+   ]
+  },
+  "chats.clear.params": {
+   "type": "object",
+   "properties": {}
+  },
+  "chats.clear.result": {
+   "type": "object",
+   "properties": {}
   },
   "contacts.list.params": {
    "type": "object",
