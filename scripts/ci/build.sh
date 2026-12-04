@@ -4,7 +4,9 @@
 #
 #   bash scripts/ci/build.sh
 #
-# - the JVM unit tests and the debug APK;
+# - the JVM unit tests (the app's and axross-adb-audio's) and the debug APK;
+# - axross-adb-audio's jar, built twice from clean and compared
+#   (scripts/ci/build_audio.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
 # - the APK: its contents, its permissions (no network) and the merged
 #   manifest's rules (scripts/ci/check_manifest.py);
@@ -34,10 +36,10 @@ annotate() { # level title message (message: newlines kept)
 # failure), read from the XML reports: the HTML report and the job log may be
 # out of reach.
 annotate_test_failures() {
-    python3 -I - android/app/build/test-results/testDebugUnitTest <<'PY' || true
+    python3 -I - android/app/build/test-results/testDebugUnitTest android/audio/build/test-results/testDebugUnitTest <<'PY' || true
 import glob, os, sys, xml.etree.ElementTree as ET
 n = 0
-for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.xml"))):
+for f in sorted(f for d in sys.argv[1:] for f in glob.glob(os.path.join(d, "*.xml"))):
     for tc in ET.parse(f).getroot().iter("testcase"):
         for bad in list(tc.findall("failure")) + list(tc.findall("error")):
             n += 1
@@ -79,6 +81,7 @@ fi
 
 gradle_run tests 1 testDebugUnitTest
 gradle_run apk 1 assembleDebug
+bash scripts/ci/build_audio.sh "${RUNNER_TEMP:-build}/audio"
 gradle_run lint 0 lintDebug
 LINT_XML=$(find android/app/build/reports -name 'lint-results-debug.xml' -print -quit)
 if [ -n "$LINT_XML" ]; then

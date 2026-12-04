@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- **axross-adb-audio**, the phone audio's helper for axross-android-buddy
+  0.2.0 ("Phone audio here" in its live view): a small jar from
+  `android/audio`, released beside the APK as
+  `axross-adb-audio-<version>.jar` (built twice from clean in CI, the same
+  bytes; its SHA-256 in `SHA256SUMS`). The buddy starts it over ADB with
+  `app_process` as the shell, as scrcpy does - nothing is installed, the
+  app is not involved. It sends the phone's sound as raw 48 kHz stereo PCM
+  over a random abstract socket that only the shell (adbd) may connect to:
+  on Android 13+ through playback capture (the phone plays on, apps that
+  refuse capture are left out; or the phone quiet), on Android 11/12
+  through the remote submix (the phone quiet). No microphone, no calls,
+  nothing kept or logged. The arguments, the wire (byte vectors shared
+  with the buddy) and the send queue are unit-tested on the JVM;
+  docs/ADB-AUDIO.md.
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch

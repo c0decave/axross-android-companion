@@ -138,6 +138,22 @@ each is enforced.
   the whole notification. Open and quick reply use the app's own
   PendingIntents, and need "control" too.
 
+## The phone audio's helper (axross-adb-audio)
+
+Not part of the app: a separate jar (`android/audio`), started by
+axross-android-buddy over ADB with `app_process` as the shell, only when
+its user turns "Phone audio here" on - [ADB-AUDIO.md](ADB-AUDIO.md). It
+captures what the phone plays (Android 13+: playback capture; Android
+11/12: the remote submix) and sends raw PCM to the one client it takes on
+a random abstract socket (uid 0 or 2000 only). With the phone playing on
+(Android 13+), Android leaves out apps that refuse capture; with the phone
+quiet, and on Android 11/12, Android routes all of the phone's sound to
+the computer - the buddy says so where that is chosen. No microphone
+source, no calls (voice communication is not among the usages), nothing
+written or logged; stderr carries only "what failed" lines. The jar is
+built reproducibly in CI and pinned by SHA-256 in the buddy, checked
+before every push and again on the phone.
+
 ## What is exported
 
 | Component | Exported | Guarded by | Why |

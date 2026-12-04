@@ -109,14 +109,23 @@ message text, number or name is logged. The one file the app keeps is its
 send store: for a day, the numbers and states of the SMS it sent, never the
 text, never in a backup. Details: [docs/SECURITY.md](docs/SECURITY.md).
 
+The phone audio's helper, `axross-adb-audio` (from `android/audio`, a
+release asset beside the APK, not part of the app): axross-android-buddy
+runs it over ADB with the shell's rights, as scrcpy does, only when its
+user turns "Phone audio here" on, to play the phone's sound on the
+computer during the live view. No microphone, no calls, nothing kept or
+logged; it deletes its jar at its start and exits with its connection.
+Details: [docs/ADB-AUDIO.md](docs/ADB-AUDIO.md).
+
 ## Build
 
 You need JDK 17, Gradle 8.14.x and the Android SDK (platform 36) with
 `ANDROID_HOME` set.
 
 ```sh
-gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures)
+gradle -p android testDebugUnitTest      # the JVM unit tests (protocol, checks, fixtures; the audio helper's)
 gradle -p android assembleDebug          # -> android/app/build/outputs/apk/debug/app-debug.apk
+bash scripts/ci/build_audio.sh           # -> build/audio/axross-adb-audio-<version>.jar (twice, compared)
 python3 -I scripts/ci/check_protocol.py  # schema, fixtures and docs/PROTOCOL.md agree
 python3 -I scripts/ci/check_manifest.py  # permissions and exported components
 bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   # an emulator
