@@ -134,7 +134,7 @@ say "Android API $SDK, device $SERIAL, own number $NUMBER"
 say "installing $APK"
 adb install -r "$APK" || { say "the APK could not be installed"; exit 1; }
 
-PERMISSIONS="READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS READ_PHONE_STATE"
+PERMISSIONS="READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS READ_PHONE_STATE READ_CALL_LOG"
 [ "$SDK" -ge 33 ] && PERMISSIONS="$PERMISSIONS POST_NOTIFICATIONS"
 for p in $PERMISSIONS; do
     if ! adb shell pm grant "$PACKAGE" "android.permission.$p"; then

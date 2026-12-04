@@ -67,7 +67,9 @@ public final class Protocol {
             "input.key",
             // (the shell may open the app at a switch for the user to tap:
             // ShellStartActivity's show_optin - it only shows, never sets)
-            "optins.show"));
+            "optins.show",
+            // (revision 5: the call log, read only - needs READ_CALL_LOG)
+            "calls.list"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
@@ -90,7 +92,7 @@ public final class Protocol {
     /** The permissions hello and status report, by their short names. */
     public static final List<String> PERMISSIONS = Collections.unmodifiableList(Arrays.asList(
             "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "READ_PHONE_STATE",
-            "POST_NOTIFICATIONS"));
+            "POST_NOTIFICATIONS", "READ_CALL_LOG"));
 
     private Protocol() {
     }

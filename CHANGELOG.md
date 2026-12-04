@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+- The call log, read only, for axross-android-buddy's Call log view:
+  `calls.list` (protocol 2 revision 5, capability `calls.list`;
+  docs/PROTOCOL.md). A new permission, READ_CALL_LOG, asked for in the app
+  with the others and reported in `hello`'s and `status`'s `permissions`;
+  without it the method answers `permission_denied`. The phone account's
+  id (often the SIM's ICCID) never leaves the phone - a call carries a
+  label of the answer's making and, with READ_PHONE_STATE, the SIM slot; a
+  withheld number is sent empty. JVM tests: CallRowsTest; the request
+  fixtures and the schema have the method.
+
 ## 0.2.1 (2026-12-03)
 
 - One tap to turn a switch on: the shell may open the app at a switch

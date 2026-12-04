@@ -371,6 +371,48 @@
       "field": "limit"
     },
     {
+      "name": "calls, defaults",
+      "method": "calls.list",
+      "params": {},
+      "expect": "ok"
+    },
+    {
+      "name": "calls, a page",
+      "method": "calls.list",
+      "params": {
+        "offset": 500,
+        "limit": 500
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "calls, limit 0",
+      "method": "calls.list",
+      "params": {
+        "limit": 0
+      },
+      "expect": "bad_request",
+      "field": "limit"
+    },
+    {
+      "name": "calls, limit 501",
+      "method": "calls.list",
+      "params": {
+        "limit": 501
+      },
+      "expect": "bad_request",
+      "field": "limit"
+    },
+    {
+      "name": "calls, negative offset",
+      "method": "calls.list",
+      "params": {
+        "offset": -1
+      },
+      "expect": "bad_request",
+      "field": "offset"
+    },
+    {
       "name": "contact photo",
       "method": "contacts.photo",
       "params": {

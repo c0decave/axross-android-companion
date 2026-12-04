@@ -191,7 +191,7 @@ connection, or the companion closes it (`handshake_timeout`).
   "capabilities": ["contacts", "contacts.photo", "threads", "messages", "messages.search", "message.mark_read", "message.delete", "sms.send", "sms.status", "mms.parts", "mms.part_data", "subscribe", "subscriptions", "backup.export", "backup.restore", "sms.refs", "backup.ack", "sms.dropped"],
   "limits": {"max_frame": 16777216, "max_request_json": 4194304, "max_blob_in": 8388608, "max_blobs_pending": 33554432, "max_blob_out": 67108864, "max_in_flight": 8, "max_recipients": 10, "max_text_chars": 5000, "max_parts": 30, "sends_per_minute": 20, "sends_per_hour": 100, "max_page": 500},
   "default_sms_app": false,
-  "permissions": {"READ_SMS": true, "SEND_SMS": true, "RECEIVE_SMS": true, "READ_CONTACTS": true, "READ_PHONE_STATE": true, "POST_NOTIFICATIONS": true},
+  "permissions": {"READ_SMS": true, "SEND_SMS": true, "RECEIVE_SMS": true, "READ_CONTACTS": true, "READ_PHONE_STATE": true, "POST_NOTIFICATIONS": true, "READ_CALL_LOG": false},
   "sends": {"store": "6feebacd6df89e21d7171200838883d5", "keep_ms": 86400000, "next_id": 1530497217, "dropped_through": 1530496950},
   "session": "3f9c0e1a7b2d4c55:7",
   "auth": {"companion_nonce": "<64 hex>", "proof": "<64 hex>"}
@@ -406,6 +406,31 @@ phone number are included (`numbers: []`).
 `{contact_id, [size: "thumb"]}` (`"thumb"` or `"full"`) → a blob, then
 `{"contact_id": 42, "photo": {"blob": 1, "size": 5120, "mime": "image/jpeg"}}`.
 No photo: `not_found`.
+
+### `calls.list` (needs READ_CALL_LOG; revision 5)
+
+Capability `calls.list`. `{[offset: 0], [limit: 500]}` (`limit` 1..500) →
+`{"calls": [Call...], "total": n, "next_offset": int|null}`, newest first
+(by `date`, then `id`). Read only: nothing in the call log is changed.
+
+```json
+{"id": 7, "number": "+15555215554", "name": "Ada Lovelace", "type": "incoming",
+ "date": 1764150000000, "duration": 65, "presentation": "allowed",
+ "sim_slot": 0, "account": "a1", "video": false}
+```
+
+- `type`: `incoming`, `outgoing`, `missed`, `voicemail`, `rejected`,
+  `blocked`, `answered_externally`, or `other`.
+- `number` is an empty string unless `presentation` is `allowed` (a
+  withheld or unknown caller); `name` is the name the call log cached for
+  the number, or null.
+- `date` in milliseconds, `duration` in seconds.
+- The phone account's own id (on many phones a SIM's ICCID) is **never
+  sent**: `account` is `a1`, `a2`, ... - the accounts in the order the log
+  first names them, the same label on every page; null when the call has
+  none. `sim_slot` (0 for the first slot) where the account names an active
+  subscription and READ_PHONE_STATE is granted, else null.
+- `video`: the call carried video (`FEATURES_VIDEO`).
 
 ### `threads.list` (needs READ_SMS)
 

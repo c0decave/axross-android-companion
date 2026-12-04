@@ -24,6 +24,7 @@ phone (see [What is verified](#what-is-verified)).
 | | |
 |---|---|
 | Contacts | names, numbers (with types), photos (`contacts.list`, `contacts.photo`) |
+| Call log | read only: number, name, kind, date, duration, SIM slot (`calls.list`; READ_CALL_LOG) |
 | SIMs | the active subscriptions, which one is the default for SMS |
 | Conversations | threads with contact names, last message, unread count; a thread's SMS and MMS, newest first, paged; search; one message |
 | MMS | the parts of a message and their data (pictures, audio, text, vCards) |
