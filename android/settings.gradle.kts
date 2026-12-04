@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "axross-android-companion"
 include(":app")
+// axross-adb-audio, the phone audio's helper (docs/ADB-AUDIO.md)
+include(":audio")
