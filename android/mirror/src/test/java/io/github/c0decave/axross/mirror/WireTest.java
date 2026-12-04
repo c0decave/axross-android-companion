@@ -208,6 +208,7 @@ public class WireTest {
     public void unknownTypesAndTheEnd() throws Exception {
         refused("00 0000");
         refused("0a 0000");
+        refused("0e 0000");
         refused("ff 0000");
         // the end before a message: null (the computer closed); inside one: EOF
         assertNull(Control.read(new DataInputStream(new ByteArrayInputStream(new byte[0]))));
@@ -231,5 +232,107 @@ public class WireTest {
             s.append(String.format("%02x", x & 0xff));
         }
         return s.toString();
+    }
+
+    // -- cameras, an app's display, HID ---------------------------------------------------
+
+    @Test
+    public void theNewCaps() {
+        assertEquals(0x80, Packets.CAP_CAMERA);
+        assertEquals(0x100, Packets.CAP_DISPLAY);
+        assertEquals(0x200, Packets.CAP_UHID);
+        assertArrayEquals(hex("01 00 0000000d 0000000000000000 41584d52 0001 02c1 302e332e30"),
+                Packets.hello(Packets.CAP_VIDEO | Packets.CAP_CLOCK | Packets.CAP_CAMERA | Packets.CAP_UHID, "0.3.0"));
+    }
+
+    @Test
+    public void camerasVector() {
+        java.util.List<Cameras.Info> list = java.util.Collections.singletonList(
+                new Cameras.Info("0", Args.FACING_BACK, 90, 30, new int[][] {{1920, 1080}, {640, 480}}));
+        assertArrayEquals(hex("09 00 00000011 0000000000000000 01 01 30 01 005a 001e 02 0780 0438 0280 01e0"),
+                Packets.cameras(list));
+        assertArrayEquals(hex("09 00 00000001 0000000000000000 00"),
+                Packets.cameras(java.util.Collections.<Cameras.Info>emptyList()));
+        // (cut at 16 cameras and 32 sizes each)
+        java.util.List<Cameras.Info> many = new java.util.ArrayList<>();
+        int[][] sizes = new int[40][];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = new int[] {16 + 8 * i, 16};
+        }
+        for (int i = 0; i < 20; i++) {
+            many.add(new Cameras.Info(Integer.toString(i), Args.FACING_EXTERNAL, 0, 60, sizes));
+        }
+        byte[] p = Packets.cameras(many);
+        assertEquals(16, p[Packets.HEADER] & 0xff);
+        // first camera: id "0" (1 byte), facing, orientation, fps, then the count
+        assertEquals(32, p[Packets.HEADER + 1 + 1 + 1 + 1 + 2 + 2] & 0xff);
+    }
+
+    @Test
+    public void sourceVector() {
+        assertArrayEquals(hex("0a 00 00000006 0000000000000000 01 00000000 30"),
+                Packets.source(Args.SOURCE_CAMERA, 0, "0"));
+        assertArrayEquals(hex("0a 00 00000014 0000000000000000 02 00000007 636f6d2e6578616d706c652e617070"),
+                Packets.source(Args.SOURCE_APP, 7, "com.example.app"));
+        assertArrayEquals(hex("0a 00 00000005 0000000000000000 00 00000000"),
+                Packets.source(Args.SOURCE_DISPLAY, 0, ""));
+    }
+
+    @Test
+    public void hidPacketVector() {
+        assertArrayEquals(hex("0b 00 00000003 0000000000000000 0001 01"), Packets.hid(1, Packets.HID_OPENED));
+        assertArrayEquals(hex("0b 00 00000003 0000000000000000 000f 00"), Packets.hid(15, Packets.HID_CLOSED));
+    }
+
+    @Test
+    public void cameraControlVector() throws Exception {
+        String v = "0a 0006 01 31 0500 02d0";
+        assertArrayEquals(hex(v), Control.cameraSwitch("1", 1280, 720));
+        Control c = decode(v);
+        assertEquals(Control.CAMERA, c.type);
+        assertEquals("1", c.cameraId);
+        assertEquals(1280, c.width);
+        assertEquals(720, c.height);
+        Control auto = decode("0a 0006 01 30 0000 0000");
+        assertEquals(0, auto.width);
+        assertEquals(0, auto.height);
+        refused("0a 0006 01 2f 0500 02d0"); // "/" is no camera id
+        refused("0a 0005 00 0500 02d0"); // an empty id
+        refused("0a 0006 01 31 0500 02d1"); // not a multiple of 8
+        refused("0a 0006 01 31 0000 02d0"); // one side 0
+        refused("0a 0006 01 31 2008 02d0"); // over 8192
+        refused("0a 0007 01 31 0500 02d0 00"); // a byte too many
+        refused("0a 0006 05 31 0500 02d0"); // the id's length past the end
+    }
+
+    @Test
+    public void hidControlVectors() throws Exception {
+        assertArrayEquals(hex("0b 0003 0001 01"), Control.hidOpen(1, Control.HID_KEYBOARD));
+        Control o = decode("0b 0003 0001 01");
+        assertEquals(Control.HID_OPEN, o.type);
+        assertEquals(1, o.hidId);
+        assertEquals(Control.HID_KEYBOARD, o.hidKind);
+        assertEquals(Control.HID_GAMEPAD, decode("0b 0003 0002 02").hidKind);
+        refused("0b 0003 0001 03"); // no such kind
+        refused("0b 0003 0000 01"); // id 0
+        refused("0b 0003 0010 01"); // id 16
+        refused("0b 0002 0001");
+
+        String in = "0c 000a 0001 02 00 04 00 00 00 00 00";
+        assertArrayEquals(hex(in), Control.hidInput(1, hex("02 00 04 00 00 00 00 00")));
+        Control i = decode(in);
+        assertEquals(Control.HID_INPUT, i.type);
+        assertEquals(1, i.hidId);
+        assertArrayEquals(hex("02 00 04 00 00 00 00 00"), i.report);
+        refused("0c 0002 0001"); // no report
+        StringBuilder big = new StringBuilder("0c 0043 0001");
+        for (int k = 0; k < Control.MAX_REPORT + 1; k++) {
+            big.append(" 00");
+        }
+        refused(big.toString());
+
+        assertArrayEquals(hex("0d 0002 0001"), Control.hidClose(1));
+        assertEquals(1, decode("0d 0002 0001").hidId);
+        refused("0d 0003 0001 00");
     }
 }

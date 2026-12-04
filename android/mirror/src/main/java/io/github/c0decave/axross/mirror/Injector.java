@@ -12,8 +12,11 @@ import java.lang.reflect.Method;
 /**
  * Input as the shell may inject it: through the hidden InputManager
  * (InputManagerGlobal on Android 14+), {@code injectInputEvent(event, 0)}
- * (asynchronous), on display 0. Reached by reflection; when it cannot be
- * reached the helper offers no input (HELLO's caps say so).
+ * (asynchronous), on display 0 - or, for an app on a display of the
+ * session's own, on that display: each event gets its id through the
+ * hidden {@code InputEvent.setDisplayId} (Android 10+). Reached by
+ * reflection; when it cannot be reached the helper offers no input (HELLO's
+ * caps say so).
  */
 final class Injector {
     /** InputManager.INJECT_INPUT_EVENT_MODE_ASYNC */
@@ -21,24 +24,45 @@ final class Injector {
 
     private final Object manager;
     private final Method inject;
+    /** The display the events go to (0: the main one; -1: not made yet - nothing goes). */
+    private volatile int displayId;
+    /** InputEvent.setDisplayId, for a display of the session's own. */
+    private final Method setDisplayId;
     private final Pointers pointers = new Pointers();
     private long touchDownTime;
     private long keyDownTime;
     private KeyCharacterMap charMap;
 
-    private Injector(Object manager, Method inject) {
+    private Injector(Object manager, Method inject, int displayId, Method setDisplayId) {
         this.manager = manager;
         this.inject = inject;
+        this.displayId = displayId;
+        this.setDisplayId = setDisplayId;
     }
 
-    /** The injector, or null when neither InputManagerGlobal nor InputManager has the method. */
-    static Injector create() {
+    /**
+     * The injector for the main display, or ({@code ownDisplay}) for the
+     * session's own display once {@link #setDisplay} names it; null when
+     * neither InputManagerGlobal nor InputManager has the method - or, for
+     * an own display, InputEvent has no setDisplayId (before Android 10).
+     */
+    static Injector create(boolean ownDisplay) {
+        Method setDisplayId = null;
+        int displayId = ownDisplay ? -1 : 0;
+        if (ownDisplay) {
+            try {
+                setDisplayId = InputEvent.class.getMethod("setDisplayId", int.class);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                Main.warn("input display", e);
+                return null;
+            }
+        }
         try {
             Class<?> global = Class.forName("android.hardware.input.InputManagerGlobal");
             Object m = global.getMethod("getInstance").invoke(null);
             Method inject = global.getMethod("injectInputEvent", InputEvent.class, int.class);
             if (m != null) {
-                return new Injector(m, inject);
+                return new Injector(m, inject, displayId, setDisplayId);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // (before Android 14: InputManager)
@@ -47,7 +71,7 @@ final class Injector {
             Object m = InputManager.class.getMethod("getInstance").invoke(null);
             Method inject = InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class);
             if (m != null) {
-                return new Injector(m, inject);
+                return new Injector(m, inject, displayId, setDisplayId);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Main.warn("input manager", e);
@@ -55,8 +79,22 @@ final class Injector {
         return null;
     }
 
+    /** The session's own display, once it is made. */
+    void setDisplay(int id) {
+        if (setDisplayId != null) {
+            displayId = id;
+        }
+    }
+
     private boolean inject(InputEvent event) {
         try {
+            int d = displayId;
+            if (d < 0) {
+                return false;
+            }
+            if (setDisplayId != null) {
+                setDisplayId.invoke(event, d);
+            }
             Object r = inject.invoke(manager, event, MODE_ASYNC);
             return r instanceof Boolean && (Boolean) r;
         } catch (ReflectiveOperationException | RuntimeException e) {

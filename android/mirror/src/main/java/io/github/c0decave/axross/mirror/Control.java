@@ -29,6 +29,19 @@ public final class Control {
     public static final int MAXSIZE = 0x07;
     public static final int PING = 0x08;
     public static final int BYE = 0x09;
+    /** source=camera: another camera or size (the encoder restarts). */
+    public static final int CAMERA = 0x0A;
+    /** A HID device of the session: opened, a report, closed (/dev/uhid). */
+    public static final int HID_OPEN = 0x0B;
+    public static final int HID_INPUT = 0x0C;
+    public static final int HID_CLOSE = 0x0D;
+
+    /** HID devices: ids 1..MAX_HID_ID; the kinds the helper knows (its own descriptors, {@link Hid}). */
+    public static final int MAX_HID_ID = 15;
+    public static final int HID_KEYBOARD = 1;
+    public static final int HID_GAMEPAD = 2;
+    /** The longest report taken (the kinds' reports are shorter). */
+    public static final int MAX_REPORT = 64;
 
     /** TOUCH's actions. */
     public static final int TOUCH_DOWN = 0;
@@ -74,9 +87,24 @@ public final class Control {
     public final int value;
     /** PING. */
     public final long ping;
+    /** CAMERA: the camera's id; its size (0 x 0: the helper picks one by max_size). */
+    public final String cameraId;
+    public final int width;
+    public final int height;
+    /** HID_*: the device's id; HID_OPEN: its kind; HID_INPUT: the report. */
+    public final int hidId;
+    public final int hidKind;
+    public final byte[] report;
 
     private Control(int type, int action, int pointer, int x, int y, int pressure, int keycode, int repeat,
             int metaState, String text, int hScroll, int vScroll, int value, long ping) {
+        this(type, action, pointer, x, y, pressure, keycode, repeat, metaState, text, hScroll, vScroll, value, ping,
+                null, 0, 0, 0, 0, null);
+    }
+
+    private Control(int type, int action, int pointer, int x, int y, int pressure, int keycode, int repeat,
+            int metaState, String text, int hScroll, int vScroll, int value, long ping, String cameraId, int width,
+            int height, int hidId, int hidKind, byte[] report) {
         this.type = type;
         this.action = action;
         this.pointer = pointer;
@@ -91,6 +119,20 @@ public final class Control {
         this.vScroll = vScroll;
         this.value = value;
         this.ping = ping;
+        this.cameraId = cameraId;
+        this.width = width;
+        this.height = height;
+        this.hidId = hidId;
+        this.hidKind = hidKind;
+        this.report = report;
+    }
+
+    private static Control camera(String id, int width, int height) {
+        return new Control(CAMERA, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, id, width, height, 0, 0, null);
+    }
+
+    private static Control hid(int type, int id, int kind, byte[] report) {
+        return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, null, 0, 0, id, kind, report);
     }
 
     private static Control simple(int type) {
@@ -197,9 +239,58 @@ public final class Control {
             case PING:
                 length(p, 8);
                 return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, b.getLong());
+            case CAMERA: {
+                if (p.length < 1) {
+                    throw new ProtocolError("length");
+                }
+                int n = b.get() & 0xff;
+                length(p, 1 + n + 4);
+                byte[] id = new byte[n];
+                b.get(id);
+                String cameraId = new String(id, StandardCharsets.US_ASCII);
+                if (!Args.CAMERA_ID.matcher(cameraId).matches()) {
+                    throw new ProtocolError("camera id");
+                }
+                int w = b.getShort() & 0xffff;
+                int h = b.getShort() & 0xffff;
+                boolean auto = w == 0 && h == 0;
+                if (!auto && (w < 16 || h < 16 || w > 8192 || h > 8192 || w % 8 != 0 || h % 8 != 0)) {
+                    throw new ProtocolError("camera size");
+                }
+                return camera(cameraId, w, h);
+            }
+            case HID_OPEN: {
+                length(p, 3);
+                int id = hidId(b);
+                int kind = b.get() & 0xff;
+                if (kind != HID_KEYBOARD && kind != HID_GAMEPAD) {
+                    throw new ProtocolError("hid kind");
+                }
+                return hid(type, id, kind, null);
+            }
+            case HID_INPUT: {
+                if (p.length < 3 || p.length > 2 + MAX_REPORT) {
+                    throw new ProtocolError("length");
+                }
+                int id = hidId(b);
+                byte[] report = new byte[p.length - 2];
+                b.get(report);
+                return hid(type, id, 0, report);
+            }
+            case HID_CLOSE:
+                length(p, 2);
+                return hid(type, hidId(b), 0, null);
             default:
                 throw new ProtocolError("unknown type");
         }
+    }
+
+    private static int hidId(ByteBuffer b) throws ProtocolError {
+        int id = b.getShort() & 0xffff;
+        if (id < 1 || id > MAX_HID_ID) {
+            throw new ProtocolError("hid id");
+        }
+        return id;
     }
 
     private static void length(byte[] p, int want) throws ProtocolError {
@@ -269,5 +360,35 @@ public final class Control {
         byte[] p = new byte[8];
         Packets.putU64(p, 0, value);
         return encode(PING, p);
+    }
+
+    public static byte[] cameraSwitch(String id, int width, int height) {
+        byte[] i = id.getBytes(StandardCharsets.US_ASCII);
+        byte[] p = new byte[1 + i.length + 4];
+        p[0] = (byte) i.length;
+        System.arraycopy(i, 0, p, 1, i.length);
+        Packets.putU16(p, 1 + i.length, width);
+        Packets.putU16(p, 3 + i.length, height);
+        return encode(CAMERA, p);
+    }
+
+    public static byte[] hidOpen(int id, int kind) {
+        byte[] p = new byte[3];
+        Packets.putU16(p, 0, id);
+        p[2] = (byte) kind;
+        return encode(HID_OPEN, p);
+    }
+
+    public static byte[] hidInput(int id, byte[] report) {
+        byte[] p = new byte[2 + report.length];
+        Packets.putU16(p, 0, id);
+        System.arraycopy(report, 0, p, 2, report.length);
+        return encode(HID_INPUT, p);
+    }
+
+    public static byte[] hidClose(int id) {
+        byte[] p = new byte[2];
+        Packets.putU16(p, 0, id);
+        return encode(HID_CLOSE, p);
     }
 }

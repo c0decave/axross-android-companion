@@ -22,6 +22,12 @@ public final class Packets {
     public static final int STATS = 0x06;
     public static final int BYE = 0x07;
     public static final int ERROR = 0x08;
+    /** source=camera: the phone's cameras (once, after HELLO). */
+    public static final int CAMERAS = 0x09;
+    /** What is captured now (before the first FORMAT, and again when it changes). */
+    public static final int SOURCE = 0x0A;
+    /** A HID device of the session opened or closed. */
+    public static final int HID = 0x0B;
 
     /** FRAME: a key frame; CONFIG: always set. */
     public static final int FLAG_KEY = 0x01;
@@ -42,6 +48,20 @@ public final class Packets {
     public static final int CAP_ADAPT = 1 << 5;
     /** PING. */
     public static final int CAP_CLOCK = 1 << 6;
+    /** The source is a camera (CAMERAS, CAMERA). */
+    public static final int CAP_CAMERA = 1 << 7;
+    /** The source is a display of the session's own (an app on it; input goes there). */
+    public static final int CAP_DISPLAY = 1 << 8;
+    /** /dev/uhid could be opened (HID_OPEN, HID_INPUT, HID_CLOSE). */
+    public static final int CAP_UHID = 1 << 9;
+
+    /** HID's events. */
+    public static final int HID_CLOSED = 0;
+    public static final int HID_OPENED = 1;
+
+    /** At most this many cameras, and sizes per camera, in CAMERAS. */
+    public static final int MAX_CAMERAS = 16;
+    public static final int MAX_SIZES = 32;
 
     private Packets() {
     }
@@ -133,6 +153,62 @@ public final class Packets {
         p[0] = (byte) controlType;
         System.arraycopy(t, 0, p, 1, t.length);
         return packet(ERROR, 0, 0, p, 0, p.length);
+    }
+
+    /**
+     * CAMERAS: u8 count, then per camera u8 id length, the id (ASCII), u8
+     * facing (0 front, 1 back, 2 external), u16 sensor orientation (degrees),
+     * u16 highest frame rate, u8 size count, that many u16 width, u16 height.
+     * Cut at {@link #MAX_CAMERAS} cameras and {@link #MAX_SIZES} sizes each.
+     */
+    public static byte[] cameras(java.util.List<Cameras.Info> list) {
+        java.io.ByteArrayOutputStream p = new java.io.ByteArrayOutputStream();
+        int n = Math.min(list.size(), MAX_CAMERAS);
+        p.write(n);
+        for (int i = 0; i < n; i++) {
+            Cameras.Info c = list.get(i);
+            byte[] id = c.id.getBytes(StandardCharsets.US_ASCII);
+            p.write(id.length);
+            p.write(id, 0, id.length);
+            p.write(c.facing);
+            writeU16(p, c.orientation);
+            writeU16(p, c.maxFps);
+            int sizes = Math.min(c.sizes.length, MAX_SIZES);
+            p.write(sizes);
+            for (int s = 0; s < sizes; s++) {
+                writeU16(p, c.sizes[s][0]);
+                writeU16(p, c.sizes[s][1]);
+            }
+        }
+        byte[] b = p.toByteArray();
+        return packet(CAMERAS, 0, 0, b, 0, b.length);
+    }
+
+    /**
+     * SOURCE: u8 kind (Args.SOURCE_*), u32 the display shown (0 the main
+     * one, the new display's id; 0 for a camera), then its name as UTF-8
+     * (the camera's id, the app's package; empty for the main display).
+     */
+    public static byte[] source(int kind, int displayId, String name) {
+        byte[] n = name.getBytes(StandardCharsets.UTF_8);
+        byte[] p = new byte[5 + n.length];
+        p[0] = (byte) kind;
+        putU32(p, 1, displayId & 0xffffffffL);
+        System.arraycopy(n, 0, p, 5, n.length);
+        return packet(SOURCE, 0, 0, p, 0, p.length);
+    }
+
+    /** HID: u16 the device's id, u8 event (HID_OPENED, HID_CLOSED). */
+    public static byte[] hid(int id, int event) {
+        byte[] p = new byte[3];
+        putU16(p, 0, id);
+        p[2] = (byte) event;
+        return packet(HID, 0, 0, p, 0, p.length);
+    }
+
+    private static void writeU16(java.io.ByteArrayOutputStream out, int v) {
+        out.write((v >>> 8) & 0xff);
+        out.write(v & 0xff);
     }
 
     private static long cap(long v) {

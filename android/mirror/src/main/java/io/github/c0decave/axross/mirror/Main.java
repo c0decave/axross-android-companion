@@ -2,6 +2,7 @@ package io.github.c0decave.axross.mirror;
 
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.os.Build;
 import android.os.Looper;
 import java.io.File;
 import java.io.IOException;
@@ -15,7 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <pre>
  * CLASSPATH=/data/local/tmp/axross-adb-mirror-&lt;16 hex&gt;.jar app_process / io.github.c0decave.axross.mirror.Main \
  *     version=&lt;v&gt; socket=axross-mirror-&lt;16 hex&gt; [max_size=1280] [bit_rate=8000000] [max_fps=60] \
- *     [video=1] [control=1] [cleanup=&lt;the jar's path&gt;]
+ *     [video=1] [control=1] [cleanup=&lt;the jar's path&gt;] [source=display|camera|app] [camera_...] \
+ *     [start_app=&lt;package&gt; display_...]
  * </pre>
  *
  * It deletes its jar (cleanup), listens on the abstract socket, prints
@@ -59,7 +61,19 @@ public final class Main {
             exitNow(2);
             return;
         }
-        Workarounds.apply();
+        // a camera needs Android 12 (the shell's camera access), an app's
+        // own display Android 10: said before anything is made
+        if (args.source == Args.SOURCE_CAMERA && Build.VERSION.SDK_INT < 31) {
+            out("ERROR android 31");
+            exitNow(2);
+            return;
+        }
+        if (args.source == Args.SOURCE_APP && Build.VERSION.SDK_INT < DisplayFlags.MIN_SDK) {
+            out("ERROR android " + DisplayFlags.MIN_SDK);
+            exitNow(2);
+            return;
+        }
+        Workarounds.apply(args.source != Args.SOURCE_DISPLAY);
         LocalServerSocket server;
         try {
             server = new LocalServerSocket(args.socket);
