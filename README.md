@@ -207,7 +207,12 @@ after a notice. With the shell's rights it bypasses the companion's
 switches and Android's screen-capture consent; protected (FLAG_SECURE)
 windows stay black. It takes one client of the shell's uid on a random
 abstract socket, deletes its jar at its start, logs nothing about the
-screen or input and exits with its connection. The jar is built twice
+screen or input and exits with its connection. The buddy's views of
+their own use it too, each on its own notice: a **camera** (Android 12+;
+Android's camera indicator shows while it is open), **one app on a
+display of its own** (Android 10+; the display and the app's task go
+with the session) and a **keyboard and gamepad as HID devices** through
+`/dev/uhid` (removed with the session). The jar is built twice
 from clean in CI (the same bytes); the buddy pins its SHA-256 and checks
 it before every push. Details: [docs/ADB-MIRROR.md](docs/ADB-MIRROR.md).
 
