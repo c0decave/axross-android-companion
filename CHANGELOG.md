@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1 - unreleased
+## 0.3.1 - 2026-12-05
 
 The companion axross-android-buddy 0.2.0 needs: fixes from its four
 reviews, and two requests for its Messages page. Protocol 2, revision 5
