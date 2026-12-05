@@ -31,6 +31,12 @@ client of 0.3.0 expects.
   that, no message with a 4-8 digit code next to a word such as code,
   OTP, PIN, TAN, password or verification (`protocol/OneTimeCodes`,
   `OneTimeCodesTest`). The switch's note says so.
+- axross-adb-mirror's UHID gamepad: the right stick is Generic Desktop
+  Z/Rz and the triggers Simulation Controls Brake/Accelerator, as
+  scrcpy's, so Android maps them to AXIS_Z/AXIS_RZ (where games read the
+  right stick) and AXIS_BRAKE/AXIS_GAS (buddy correctness I5). Only the
+  usages changed: the 15-byte report is the same, so the PC side is
+  unchanged (`HidTest.theGamepadsRightStickIsZRzAndItsTriggersBrakeAndGas`).
 - Lint: `Calls.slots` checks READ_PHONE_STATE with `checkSelfPermission`
   where lint sees it (MissingPermission at `Calls.java:77`); the check is
   the same as before.

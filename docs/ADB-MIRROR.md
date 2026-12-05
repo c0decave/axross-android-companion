@@ -282,11 +282,15 @@ only for the main display (`ERROR "fixed size"` otherwise).
   RightGUI; a reserved byte; six key usages of the Keyboard/Keypad page
   0x00..0xFF), the LEDs as an output report (not read). Key repeat is the
   phone's own (a held key stays in the report).
-- The gamepad: a 15-byte report - u16 LE left stick X, Y, right stick
-  Rx, Ry (0..65535, centre 32768), u16 LE triggers Z (L2), Rz (R2)
-  (0..32767), u16 LE buttons (bit0 A, 1 B, 3 X, 4 Y, 6 L1, 7 R1, 10 back,
+- The gamepad: a 15-byte report - u16 LE left stick X, Y (Generic
+  Desktop X, Y), right stick (Generic Desktop Z, Rz: Android's AXIS_Z,
+  AXIS_RZ) (0..65535, centre 32768), u16 LE triggers L2, R2 (Simulation
+  Controls Brake, Accelerator: AXIS_BRAKE, AXIS_GAS) (0..32767), u16 LE
+  buttons (bit0 A, 1 B, 3 X, 4 Y, 6 L1, 7 R1, 10 back,
   11 start, 12 guide, 13 L3, 14 R3), then the hat (low 4 bits: 0 centred,
-  1 up, 2 up-right, ... 8 up-left).
+  1 up, 2 up-right, ... 8 up-left). Since 0.3.1 the usages are scrcpy's
+  (before: right stick Rx, Ry, triggers Z, Rz); the report is the same
+  bytes as before.
 - HID_INPUT: a UHID_INPUT2 request (u32 type 12, u16 size, the report).
   A report of the wrong size, or for an id that is not open: ERROR. A
   write that fails: the device is closed and HID (closed) sent.

@@ -68,11 +68,20 @@ public final class Hid {
 
     /**
      * A gamepad, the layout Android's generic gamepad mapping takes: one
-     * 15-byte input report - left stick X, Y and right stick Rx, Ry (u16
-     * 0..65535, centre 32768), the triggers Z (L2) and Rz (R2) (u16
-     * 0..32767), 16 buttons (bit 0 A/south, 1 B/east, 3 X/west, 4 Y/north,
-     * 6 L1, 7 R1, 10 back, 11 start, 12 guide, 13 L3, 14 R3) and a hat
+     * 15-byte input report - left stick X, Y and right stick Z, Rz (u16
+     * 0..65535, centre 32768), the triggers Brake (L2) and Accelerator (R2)
+     * of the Simulation Controls page (u16 0..32767), 16 buttons (bit 0
+     * A/south, 1 B/east, 3 X/west, 4 Y/north, 6 L1, 7 R1, 10 back, 11
+     * start, 12 guide, 13 L3, 14 R3) and a hat
      * switch (low 4 bits: 0 centred, 1 up, 2 up-right ... 8 up-left).
+     *
+     * <p>The usages are scrcpy's UHID gamepad's (buddy 0.2.0 correctness
+     * review I5): Android's Generic.kl maps Generic Desktop Z/Rz to
+     * AXIS_Z/AXIS_RZ - where games read the right stick - and Simulation
+     * Controls Brake/Accelerator to AXIS_BRAKE/AXIS_GAS. Before, the right
+     * stick was Rx/Ry (AXIS_RX/RY) and the triggers Z/Rz. The report's
+     * layout did not change: the same fields in the same order, sizes and
+     * ranges, no report id.
      */
     static final byte[] GAMEPAD = {
         0x05, 0x01, // Usage Page (Generic Desktop)
@@ -82,15 +91,16 @@ public final class Hid {
         0x05, 0x01, //     Usage Page (Generic Desktop)
         0x09, 0x30, //     Usage (X)
         0x09, 0x31, //     Usage (Y)
-        0x09, 0x33, //     Usage (Rx)
-        0x09, 0x34, //     Usage (Ry)
+        0x09, 0x32, //     Usage (Z): the right stick's X
+        0x09, 0x35, //     Usage (Rz): the right stick's Y
         0x15, 0x00, //     Logical Minimum (0)
         0x27, (byte) 0xFF, (byte) 0xFF, 0x00, 0x00, //     Logical Maximum (65535)
         0x75, 0x10, //     Report Size (16)
         (byte) 0x95, 0x04, //     Report Count (4)
         (byte) 0x81, 0x02, //     Input (Data, Variable, Absolute): the sticks
-        0x09, 0x32, //     Usage (Z)
-        0x09, 0x35, //     Usage (Rz)
+        0x05, 0x02, //     Usage Page (Simulation Controls)
+        0x09, (byte) 0xC5, //     Usage (Brake): L2
+        0x09, (byte) 0xC4, //     Usage (Accelerator): R2
         0x15, 0x00, //     Logical Minimum (0)
         0x26, (byte) 0xFF, 0x7F, //     Logical Maximum (32767)
         0x75, 0x10, //     Report Size (16)
