@@ -54,6 +54,8 @@ public final class Packets {
     public static final int CAP_DISPLAY = 1 << 8;
     /** /dev/uhid could be opened (HID_OPEN, HID_INPUT, HID_CLOSE). */
     public static final int CAP_UHID = 1 << 9;
+    /** DEADLINE: late input is not done (always; {@link Deadline}). */
+    public static final int CAP_DEADLINE = 1 << 10;
 
     /** HID's events. */
     public static final int HID_CLOSED = 0;

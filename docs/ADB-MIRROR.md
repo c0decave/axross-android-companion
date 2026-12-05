@@ -149,7 +149,7 @@ Helper → computer, packets: `u8 type | u8 flags | u32 length | u64 pts_us
 
 | type | name | payload |
 |---|---|---|
-| 0x01 | HELLO | `"AXMR"`, u16 protocol (1), u16 caps (bit0 video/H.264, bit1 touch, bit2 keys, bit3 text, bit4 scroll, bit5 adapt (BITRATE/MAXSIZE), bit6 clock (PING), bit7 camera (the source is a camera: CAMERAS, CAMERA), bit8 display (the source is a display of its own: input goes there), bit9 uhid (HID_OPEN works)), then the helper version as UTF-8 (the rest) |
+| 0x01 | HELLO | `"AXMR"`, u16 protocol (1), u16 caps (bit0 video/H.264, bit1 touch, bit2 keys, bit3 text, bit4 scroll, bit5 adapt (BITRATE/MAXSIZE), bit6 clock (PING), bit7 camera (the source is a camera: CAMERAS, CAMERA), bit8 display (the source is a display of its own: input goes there), bit9 uhid (HID_OPEN works), bit10 deadline (DEADLINE; always since 0.3.1)), then the helper version as UTF-8 (the rest) |
 | 0x02 | FORMAT | u32 stream width, u32 stream height, u32 display width, u32 display height, u16 rotation (degrees 0/90/180/270) |
 | 0x03 | CONFIG | H.264 SPS+PPS, Annex B (flags bit0 = 1) |
 | 0x04 | FRAME | one H.264 access unit, Annex B; flags bit0 KEY; pts_us = MediaCodec presentationTimeUs |
@@ -168,7 +168,7 @@ camera). FORMAT comes before the first CONFIG and again after every
 size/rotation change (then CONFIG and a key FRAME follow). Flags bits other
 than bit0 are 0. The caps say what works: video only with `video=1`;
 touch, keys, text and scroll only with `control=1` and when the
-InputManager could be reached; clock always. STATS' `sent` and `dropped`
+InputManager could be reached; clock and deadline always. STATS' `sent` and `dropped`
 count FRAMEs since the start; `kbps` is the last two seconds' FRAME bytes.
 ERRORs are sent at most once a second per control type; TEXT's skipped
 characters are one ERROR for the message (`"<n> characters skipped"`).
@@ -191,6 +191,7 @@ payload[length]` (length ≤ 65535):
 | 0x0B | HID_OPEN | u16 id (1..15), u8 kind (1 keyboard, 2 gamepad): a HID device is made; answered with HID (opened) or ERROR |
 | 0x0C | HID_INPUT | u16 id, then the input report (1..64 bytes; the kind's size: keyboard 8, gamepad 15) |
 | 0x0D | HID_CLOSE | u16 id: the device is removed; answered with HID (closed) |
+| 0x0E | DEADLINE | u64 microseconds of the helper's clock (System.nanoTime()/1000, PONG's): the deadline of the input messages that follow, until the next DEADLINE (since 0.3.1; see "Late input") |
 
 A message with a bad length or value, or an unknown type: the helper
 sends BYE "protocol" and exits (the computer side never sends one). A
@@ -198,6 +199,30 @@ message the helper cannot do now (input with `control=0` or without an
 InputManager, KEYFRAME/BITRATE/MAXSIZE with `video=0`, an event Android
 refused) is answered with ERROR and the session goes on. A `move` or `up`
 of a pointer that is not down, and a `cancel` with none down, do nothing.
+
+Late input (DEADLINE, since 0.3.1, cap bit10): input made before a
+silent drop must not be done when the link comes back, onto whatever
+the phone shows then. A DEADLINE (exactly 8 bytes, else BYE "protocol")
+sets the deadline of the messages that follow it until the next one;
+before the first there is none, so a computer that sends no DEADLINE
+sees no change. When the helper handles an input message and its clock
+(System.nanoTime()/1000, compared as unsigned 64-bit) is past the
+current deadline, the message is late:
+
+- TOUCH down or move, KEY down, TEXT, SCROLL: dropped, not injected (no
+  ERROR);
+- TOUCH up or cancel, KEY up: done all the same (they only release);
+- HID_INPUT: the device's neutral report goes instead (keyboard: 8 zero
+  bytes; gamepad: `0080 0080 0080 0080 0000 0000 0000 00` - both sticks
+  centred, triggers, buttons and hat 0), so nothing stays pressed and
+  nothing late is done;
+- every other message (PING, BITRATE, MAXSIZE, KEYFRAME, CAMERA,
+  HID_OPEN, HID_CLOSE, BYE, DEADLINE) is never affected.
+
+No packet changes: late messages are counted, and the count (only the
+number) is written to stderr at the session's end. The computer stamps
+its input with now (in the helper's clock, from PING/PONG) plus how long
+input may wait.
 
 Touch: MotionEvents with SOURCE_TOUCHSCREEN, multi-pointer (ACTION_DOWN
 for the first pointer, ACTION_POINTER_DOWN/UP for others, ACTION_UP for
@@ -365,6 +390,9 @@ only for the main display (`ERROR "fixed size"` otherwise).
 - HID_OPEN id 1 keyboard: `0b 0003 0001 01`
 - HID_INPUT id 1, keyboard report Shift+a: `0c 000a 0001 02 00 04 00 00 00 00 00`
 - HID_CLOSE id 1: `0d 0002 0001`
+- DEADLINE 0x0102030405 µs: `0e 0008 0000000102030405`
+- HELLO caps clock, deadline (0x0440), version "0.3.0":
+  `01 00 0000000d 0000000000000000 41584d52 0001 0440 302e332e30`
 
 ## Build
 

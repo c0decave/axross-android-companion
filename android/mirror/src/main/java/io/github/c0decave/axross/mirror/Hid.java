@@ -131,6 +131,23 @@ public final class Hid {
     public static final int KEYBOARD_REPORT = 8;
     public static final int GAMEPAD_REPORT = 15;
 
+    /**
+     * The kind's neutral report - the release state, nothing pressed: the
+     * keyboard's all zeros; the gamepad's sticks centred (0x8000, little-
+     * endian), triggers 0, buttons 0, hat 0 (centred: outside 1..8, the
+     * null state). What a late HID_INPUT becomes ({@link Deadline}).
+     */
+    public static byte[] neutral(int kind) {
+        byte[] r = new byte[reportSize(kind)];
+        if (kind == Control.HID_GAMEPAD) {
+            // (X, Y, Z, Rz: u16 LE 0x8000 each, bytes 0..7)
+            for (int i = 0; i < 4; i++) {
+                r[2 * i + 1] = (byte) 0x80;
+            }
+        }
+        return r;
+    }
+
     /** The kind's descriptor (Control.HID_KEYBOARD, HID_GAMEPAD). */
     public static byte[] descriptor(int kind) {
         switch (kind) {

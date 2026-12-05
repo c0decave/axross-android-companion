@@ -41,6 +41,13 @@ client of 0.3.0 expects.
   right stick) and AXIS_BRAKE/AXIS_GAS (buddy correctness I5). Only the
   usages changed: the 15-byte report is the same, so the PC side is
   unchanged (`HidTest.theGamepadsRightStickIsZRzAndItsTriggersBrakeAndGas`).
+- axross-adb-mirror: late input is not done (buddy robustness M3, the
+  helper's side). The new control DEADLINE (0x0E, u64 µs of the helper's
+  clock, cap bit10 `CAP_DEADLINE`, always advertised) sets the deadline
+  of the input that follows; past it, touch down/move, key down, text and
+  scroll are dropped, a HID report becomes the device's neutral one, and
+  releases and every other control go on as before. Without DEADLINE
+  nothing changes; no existing packet changed (`DeadlineTest`).
 - Lint: `Calls.slots` checks READ_PHONE_STATE with `checkSelfPermission`
   where lint sees it (MissingPermission at `Calls.java:77`); the check is
   the same as before.

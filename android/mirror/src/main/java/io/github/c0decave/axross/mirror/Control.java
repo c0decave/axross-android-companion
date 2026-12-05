@@ -35,6 +35,12 @@ public final class Control {
     public static final int HID_OPEN = 0x0B;
     public static final int HID_INPUT = 0x0C;
     public static final int HID_CLOSE = 0x0D;
+    /**
+     * The deadline of the input that follows (until the next DEADLINE): u64
+     * microseconds of the helper's clock, System.nanoTime() / 1000 (PONG's);
+     * see {@link Deadline}.
+     */
+    public static final int DEADLINE = 0x0E;
 
     /** HID devices: ids 1..MAX_HID_ID; the kinds the helper knows (its own descriptors, {@link Hid}). */
     public static final int MAX_HID_ID = 15;
@@ -95,16 +101,18 @@ public final class Control {
     public final int hidId;
     public final int hidKind;
     public final byte[] report;
+    /** DEADLINE: microseconds of the helper's clock (an unsigned 64-bit value). */
+    public final long deadline;
 
     private Control(int type, int action, int pointer, int x, int y, int pressure, int keycode, int repeat,
             int metaState, String text, int hScroll, int vScroll, int value, long ping) {
         this(type, action, pointer, x, y, pressure, keycode, repeat, metaState, text, hScroll, vScroll, value, ping,
-                null, 0, 0, 0, 0, null);
+                null, 0, 0, 0, 0, null, 0);
     }
 
     private Control(int type, int action, int pointer, int x, int y, int pressure, int keycode, int repeat,
             int metaState, String text, int hScroll, int vScroll, int value, long ping, String cameraId, int width,
-            int height, int hidId, int hidKind, byte[] report) {
+            int height, int hidId, int hidKind, byte[] report, long deadline) {
         this.type = type;
         this.action = action;
         this.pointer = pointer;
@@ -125,14 +133,19 @@ public final class Control {
         this.hidId = hidId;
         this.hidKind = hidKind;
         this.report = report;
+        this.deadline = deadline;
     }
 
     private static Control camera(String id, int width, int height) {
-        return new Control(CAMERA, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, id, width, height, 0, 0, null);
+        return new Control(CAMERA, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, id, width, height, 0, 0, null, 0);
     }
 
     private static Control hid(int type, int id, int kind, byte[] report) {
-        return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, null, 0, 0, id, kind, report);
+        return new Control(type, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, null, 0, 0, id, kind, report, 0);
+    }
+
+    private static Control deadlineOf(long us) {
+        return new Control(DEADLINE, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, null, 0, 0, 0, 0, null, us);
     }
 
     private static Control simple(int type) {
@@ -280,6 +293,9 @@ public final class Control {
             case HID_CLOSE:
                 length(p, 2);
                 return hid(type, hidId(b), 0, null);
+            case DEADLINE:
+                length(p, 8);
+                return deadlineOf(b.getLong());
             default:
                 throw new ProtocolError("unknown type");
         }
@@ -390,5 +406,12 @@ public final class Control {
         byte[] p = new byte[2];
         Packets.putU16(p, 0, id);
         return encode(HID_CLOSE, p);
+    }
+
+    /** DEADLINE: microseconds of the helper's clock (System.nanoTime() / 1000). */
+    public static byte[] deadline(long us) {
+        byte[] p = new byte[8];
+        Packets.putU64(p, 0, us);
+        return encode(DEADLINE, p);
     }
 }
