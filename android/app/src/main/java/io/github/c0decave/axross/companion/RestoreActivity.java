@@ -11,12 +11,17 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import io.github.c0decave.axross.companion.protocol.RestoreStates;
 
 /**
  * The phone's question before a restore (not exported: opened from the
  * companion's own notification). "Restore" first asks Android to make the
  * companion the default SMS app when it is not - only that app may write
- * messages.
+ * messages. The question counts only while the restore still waits and the
+ * computer that asked is still connected: a restore that ended meanwhile
+ * (answered, expired, its session closed) takes no answer, and the SMS
+ * role is not asked for it.
  */
 public final class RestoreActivity extends Activity {
     static final String EXTRA_RESTORE_ID = "restore_id";
@@ -29,7 +34,7 @@ public final class RestoreActivity extends Activity {
         super.onCreate(savedInstanceState);
         restoreId = getIntent().getLongExtra(EXTRA_RESTORE_ID, -1);
         Restore restore = restore();
-        Restore.State s = restore == null ? null : restore.waiting(restoreId);
+        RestoreStates.State s = restore == null ? null : restore.waiting(restoreId);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -74,6 +79,14 @@ public final class RestoreActivity extends Activity {
     }
 
     private void approve() {
+        Restore restore = restore();
+        if (restore == null || restore.waiting(restoreId) == null) {
+            // (ended while this screen was open: its computer went away, or
+            // it expired - the SMS role is not taken for it)
+            Toast.makeText(this, R.string.restore_none, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if (Perms.isDefaultSmsApp(this)) {
             answer(Restore.APPROVED);
             return;
@@ -102,15 +115,25 @@ public final class RestoreActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_ROLE) {
-            answer(Perms.isDefaultSmsApp(this) ? Restore.APPROVED : Restore.NOT_DEFAULT);
+            boolean nowDefault = Perms.isDefaultSmsApp(this);
+            if (!answer(nowDefault ? Restore.APPROVED : Restore.NOT_DEFAULT) && nowDefault) {
+                // (the restore ended while Android asked - its computer went
+                // away or it expired - but the companion was made the default
+                // SMS app for it, which it was not before: the user is asked
+                // to give the role back)
+                Notes.giveDefaultBack(this, R.string.note_default_after_restore_stopped);
+            }
         }
     }
 
-    private void answer(String state) {
+    /** The answer, if the restore still takes it; then this screen closes. */
+    private boolean answer(String state) {
         Restore restore = restore();
-        if (restore != null) {
-            restore.decide(restoreId, state);
+        boolean taken = restore != null && restore.decide(restoreId, state);
+        if (!taken) {
+            Toast.makeText(this, R.string.restore_none, Toast.LENGTH_LONG).show();
         }
         finish();
+        return taken;
     }
 }

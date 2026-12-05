@@ -33,6 +33,7 @@
     </plurals>
     <string name="note_default_title">Make your messaging app the default again</string>
     <string name="note_default_after_restore">The restore is done. Tap to choose your own messaging app as the default SMS app again.</string>
+    <string name="note_default_after_restore_stopped">The restore stopped before it was done (the computer went away or gave up). Tap to choose your own messaging app as the default SMS app again.</string>
     <string name="note_default_sms_arrived">A new SMS arrived and was stored while axross companion is the default SMS app. Tap to make your own messaging app the default again.</string>
     <string name="note_default_mms_arrived">An MMS arrived while axross companion is the default SMS app. The companion cannot download MMS, so this one may be lost. Tap to make your own messaging app the default again, so that the next ones arrive.</string>
 

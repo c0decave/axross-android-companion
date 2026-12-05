@@ -867,9 +867,22 @@ of a blob reference. Files with mode 0600.
    "rejected": n, "previous_default_sms_package": str|null}`. The companion
    then shows a notification asking the user to make their own messaging
    app the default again (Android does not let an app give the role back by
-   itself).
+   itself), when the restore was `approved` and the companion is still the
+   default. Since 0.3.1 `end` is taken in every state but ended, on the
+   session that began the restore only (`not_found` otherwise, and for a
+   second `end`): `waiting_for_user` (the client cancelled or gave up while
+   the phone asks: the question's notification is withdrawn, a later tap on
+   it takes nothing), `approved`, `denied`, `not_default_sms_app`,
+   `expired`. A client sends it after any error, cancel or timeout once
+   `begin` succeeded.
 
-One restore at a time on the phone (`busy`).
+One restore at a time on the phone (`busy`). A restore belongs to its
+session: when that session closes the restore ends as if it had sent `end`
+(an `approved` one asks the user to give the default SMS app back, a
+waiting one's question is withdrawn and the SMS role is no longer asked
+for it), and a restore whose session is gone never makes a new `begin`
+`busy` (0.3.1; before, an interrupted restore stayed `busy` until the
+companion's process ended).
 
 ## 8. Events
 

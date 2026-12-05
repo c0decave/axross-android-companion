@@ -74,6 +74,16 @@ final class Backend implements Session.Handler {
         return service.timers();
     }
 
+    /** Whether a session (by its number) is still open. */
+    boolean sessionOpen(long number) {
+        for (Session s : service.sessions()) {
+            if (s.number == number) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** An event for one session (by its number), if it is still there. */
     void toSession(long number, String event, Map<String, Object> data) {
         for (Session s : service.sessions()) {
@@ -186,6 +196,9 @@ final class Backend implements Session.Handler {
         keepAwake(session, false);
         clipboardLimits.remove(session.number);
         exporter.closed(session);
+        // (buddy 0.2.0 reviews F2/M3: a restore ends with its session - the
+        // default SMS app asked back, a question still shown withdrawn)
+        restore.closed(session);
         service.sessionClosed(session);
         // (review CM-L1, 012-privacy I2) what was mirrored for a computer is
         // not kept for the next one: the last listening session gone, the
