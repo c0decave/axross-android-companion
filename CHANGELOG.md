@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (0.3.1)
+
+Two requests for axross-android-buddy 0.2.0's Messages page, within
+protocol 2, revision 5 (each with its capability: a client checks them; a
+companion 0.3.0 answers `unknown_method`, and the buddy falls back).
+
+- `mms.thumbnail` (capability `mms.thumbnail`, READ_SMS): an MMS picture
+  decoded sampled down on the phone, scaled so its longest side is at most
+  `max_side` (64..1024, 320 by default) and sent as a JPEG with its size -
+  the conversation shows pictures without fetching whole parts. Not a
+  picture: `unavailable`; over 24 MiB: `too_large`.
+- `thread.open` (capability `thread.open`): the conversation opened in the
+  phone's default SMS app (`ACTION_VIEW` on
+  `content://mms-sms/conversations/<id>`), through the accessibility
+  service; with it off: `service_disabled`.
+- PROTOCOL.md, the schema and the request fixtures describe both; JVM
+  tests for the sizes, the URI and the parameters (ThumbsTest).
+
 ## 0.3.0 - 2026-12-05
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are

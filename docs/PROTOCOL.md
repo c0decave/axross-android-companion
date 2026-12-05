@@ -789,6 +789,32 @@ service does not run (a receiver in the app's manifest takes them).
 `{part_id}` → a blob, then `{"part_id": 301, "data": {"blob": 2, "size": 48211, "mime": "image/jpeg"}}`.
 Over 64 MiB: `too_large`.
 
+### `mms.thumbnail` (needs READ_SMS; revision 5, companion 0.3.1)
+
+`{part_id, [max_side: 320]}` (`max_side` 64..1024) → a blob, then
+`{"part_id": 301, "width": 320, "height": 240, "data": {"blob": 2, "size": 18342, "mime": "image/jpeg"}}`.
+The part's picture decoded on the phone (sampled down: the full picture is
+never held), scaled so its longest side is at most `max_side` - never
+larger than it is, the aspect kept - and encoded as a JPEG (quality 82). A
+part that is not a picture (`image/jpeg`, `png`, `gif`, `webp`, `bmp`,
+`heic`, `heif`), or one Android can't decode: `unavailable`; a part over
+24 MiB: `too_large`; no such part: `not_found`. For the whole part, use
+`mms.part_data`. A companion 0.3.0 answers `unknown_method`: a client
+checks the capability `mms.thumbnail` first.
+
+### `thread.open` (revision 5, companion 0.3.1)
+
+`{thread_id}` → `{"thread_id": 5}`: the conversation opened in the
+phone's default SMS app (`ACTION_VIEW` on
+`content://mms-sms/conversations/<thread_id>`), on the phone's screen. It
+goes through the companion's accessibility service, which Android lets
+start an activity from the background: with the service off,
+`service_disabled`; no app that opens it, or Android refusing:
+`unavailable`. Nothing is read or changed; the SMS app shows what it
+shows. A companion 0.3.0 answers `unknown_method`: a client checks the
+capability `thread.open` first (a client may open it over ADB instead:
+`am start -a android.intent.action.VIEW -d content://mms-sms/conversations/<id>`).
+
 ### `mms.send`
 
 Not in this version (`not_implemented`). Building an M-Send.req PDU and
@@ -1039,6 +1065,12 @@ reports no longer listed as messages; the switch `chat_copy` in `optins`
 with the methods `chats.list` and `chats.clear` (capability `chats`;
 section 12). A client of revision 4 sees only capabilities, fields, a
 switch and threads it can ignore (an orphan thread reads as any thread).
+
+**Companion 0.3.1**, within revision 5: the methods `mms.thumbnail` (an
+MMS picture made small on the phone) and `thread.open` (the conversation
+opened in the default SMS app), each with its capability of the same name;
+`hello`'s `"revision"` stays 5. A client checks the capabilities: a
+companion 0.3.0 has neither and answers `unknown_method`.
 
 ## 11. Screen and input (revision 3)
 

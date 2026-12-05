@@ -425,6 +425,22 @@
    "result": {
     "$ref": "#/$defs/empty.result"
    }
+  },
+  "mms.thumbnail": {
+   "params": {
+    "$ref": "#/$defs/mms.thumbnail.params"
+   },
+   "result": {
+    "$ref": "#/$defs/mms.thumbnail.result"
+   }
+  },
+  "thread.open": {
+   "params": {
+    "$ref": "#/$defs/thread.open.params"
+   },
+   "result": {
+    "$ref": "#/$defs/thread.open.result"
+   }
   }
  },
  "x-events": {
@@ -4250,6 +4266,82 @@
    "required": [
     "field",
     "key"
+   ]
+  },
+  "mms.thumbnail.params": {
+   "type": "object",
+   "description": "Revision 5, companion 0.3.1 (capability mms.thumbnail): an MMS picture made small on the phone.",
+   "properties": {
+    "part_id": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9223372036854775807
+    },
+    "max_side": {
+     "type": "integer",
+     "minimum": 64,
+     "maximum": 1024,
+     "default": 320
+    }
+   },
+   "required": [
+    "part_id"
+   ]
+  },
+  "mms.thumbnail.result": {
+   "type": "object",
+   "properties": {
+    "part_id": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9223372036854775807
+    },
+    "width": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1024
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1024
+    },
+    "data": {
+     "$ref": "#/$defs/BlobRef"
+    }
+   },
+   "required": [
+    "part_id",
+    "width",
+    "height",
+    "data"
+   ]
+  },
+  "thread.open.params": {
+   "type": "object",
+   "description": "Revision 5, companion 0.3.1 (capability thread.open): the conversation opened in the default SMS app on the phone's screen.",
+   "properties": {
+    "thread_id": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9223372036854775807
+    }
+   },
+   "required": [
+    "thread_id"
+   ]
+  },
+  "thread.open.result": {
+   "type": "object",
+   "properties": {
+    "thread_id": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9223372036854775807
+    }
+   },
+   "required": [
+    "thread_id"
    ]
   }
  }

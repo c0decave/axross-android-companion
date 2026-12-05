@@ -16,6 +16,7 @@ import io.github.c0decave.axross.companion.protocol.RequestException;
 import io.github.c0decave.axross.companion.protocol.Requests;
 import io.github.c0decave.axross.companion.protocol.SendTracker;
 import io.github.c0decave.axross.companion.protocol.Session;
+import io.github.c0decave.axross.companion.protocol.Thumbs;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -310,6 +311,46 @@ final class Backend implements Session.Handler {
                 long id = (Long) v;
                 SmsStore.PartData d = store.partData(id);
                 call.okWithBlob(d.data, d.mime, "data", Json.obj("part_id", id));
+                return;
+            }
+            case "mms.thumbnail": {
+                // (revision 5, companion 0.3.1) the part decoded on the
+                // phone, sampled down, scaled to the longest side asked
+                // for and sent as a JPEG - never larger than the part
+                Perms.require(service, "READ_SMS");
+                Requests.Thumbnail t = (Requests.Thumbnail) v;
+                SmsStore.PartData d = store.partData(t.partId);
+                if (!Thumbs.picture(d.mime)) {
+                    throw new RequestException(ErrorCode.UNAVAILABLE, "the part is not a picture");
+                }
+                if (d.data.length > Thumbs.MAX_SOURCE_BYTES) {
+                    throw new RequestException(ErrorCode.TOO_LARGE, "the picture is too large to make small here");
+                }
+                Thumb th = Thumb.make(d.data, t.maxSide);
+                call.okWithBlob(th.jpeg, "image/jpeg", "data",
+                        Json.obj("part_id", t.partId, "width", (long) th.width, "height", (long) th.height));
+                return;
+            }
+            case "thread.open": {
+                // (revision 5, companion 0.3.1) only through the
+                // accessibility service, which Android lets start an
+                // activity from the background; the SMS app shows it
+                long threadId = (Long) v;
+                ControlService cs = ControlService.get();
+                if (cs == null) {
+                    throw new RequestException(ErrorCode.SERVICE_DISABLED,
+                            "the companion's accessibility service is off: the conversation can't be opened from here");
+                }
+                try {
+                    cs.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(Thumbs.conversationUri(threadId)))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (android.content.ActivityNotFoundException e) {
+                    throw new RequestException(ErrorCode.UNAVAILABLE, "no app on the phone opens a conversation");
+                } catch (SecurityException e) {
+                    throw new RequestException(ErrorCode.UNAVAILABLE, "Android did not let the conversation open");
+                }
+                call.ok(Json.obj("thread_id", threadId));
                 return;
             }
             case "backup.export":
