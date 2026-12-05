@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 - unreleased
+## 0.3.0 - 2026-12-05
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are
 missing, RCS, the call log) and three ADB helpers for axross-android-buddy:
