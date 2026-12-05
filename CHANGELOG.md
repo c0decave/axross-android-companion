@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+
+Fixes from the four reviews of axross-android-buddy 0.2.0. No protocol
+revision: `backup.restore.end` and a session's close do more, as a
+client of 0.3.0 expects.
+
+- An interrupted SMS restore no longer leaves the companion behind as the
+  default SMS app (buddy correctness F2, robustness M3). A restore ends
+  with its session: when the computer goes away (unplug, Wi-Fi drop,
+  quit) an approved restore ends and the phone asks its user to make
+  their own messaging app the default again; a restore still waiting for
+  the user's answer loses its question, so a later tap can neither
+  approve it nor take the SMS role for a computer that is gone. A restore
+  whose session is gone no longer makes every later restore `busy`.
+  `backup.restore.end` is taken in every state but ended, on the
+  restore's own session; on a waiting restore (the computer cancelled
+  while the phone asks) it withdraws the question too. The states are in
+  `protocol/RestoreStates` (`RestoreStatesTest`).
+- A restored SMS whose body is over 100 000 or whose address is over 256
+  UTF-16 units is counted as `rejected`; the rest of its chunk is
+  restored, where before the whole chunk failed with `bad_request` (buddy
+  correctness L6; `RequestsTest.anOverLongRestoreItemIsRejectedAloneNotTheChunk`).
+- The chat copy never serves a message older than 30 days (buddy privacy
+  I2): `chats.list` and the kept count prune first and the file is
+  written again, not only when a new message comes
+  (`ChatStoreTest.aPageNeverServesWhatIsTooOld`).
+- The chat copy keeps no one-time codes (buddy privacy I2): on Android 15
+  and later nothing of a notification Android marks as sensitive; below
+  that, no message with a 4-8 digit code next to a word such as code,
+  OTP, PIN, TAN, password or verification (`protocol/OneTimeCodes`,
+  `OneTimeCodesTest`). The switch's note says so.
+- Lint: `Calls.slots` checks READ_PHONE_STATE with `checkSelfPermission`
+  where lint sees it (MissingPermission at `Calls.java:77`); the check is
+  the same as before.
+
 ## 0.3.0 - 2026-12-05
 
 Protocol 2, revision 5 (the Modem tab's radio state, why messages are
