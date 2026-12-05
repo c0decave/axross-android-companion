@@ -29,7 +29,7 @@ public class ChatStoreTest {
         assertFalse(s.add(GM, c, "Ada", "Ada", "hi", NOW - 2000, false, NOW));
         assertTrue(s.add(GM, c, "Ada", null, "hello back", NOW - 1000, false, NOW));
         assertEquals(2, s.size());
-        Map<String, Object> p = s.page(10, 0);
+        Map<String, Object> p = s.page(10, 0, NOW);
         List<Map<String, Object>> m = messages(p);
         assertEquals("hello back", m.get(0).get("text"));
         // (no sender: the phone's own user)
@@ -59,7 +59,7 @@ public class ChatStoreTest {
         }
         assertEquals(ChatStore.MAX_MESSAGES, s.size());
         // (the oldest went)
-        Map<String, Object> last = messages(s.page(1, 12)).get(0);
+        Map<String, Object> last = messages(s.page(1, 12, NOW)).get(0);
         assertEquals("m10", last.get("text"));
         s.prune(NOW + ChatStore.KEEP_MS);
         assertEquals(0, s.size());
@@ -68,7 +68,7 @@ public class ChatStoreTest {
             big.append('x');
         }
         assertTrue(s.add(GM, "c", "t", "a", big, NOW, false, NOW));
-        assertEquals(ChatStore.MAX_TEXT, ((String) messages(s.page(1, 0)).get(0).get("text")).length());
+        assertEquals(ChatStore.MAX_TEXT, ((String) messages(s.page(1, 0, NOW)).get(0).get("text")).length());
     }
 
     @Test
@@ -77,13 +77,13 @@ public class ChatStoreTest {
         for (int i = 1; i <= 5; i++) {
             s.add(GM, "c", "t", "a", "m" + i, NOW - 10 + i, false, NOW);
         }
-        Map<String, Object> p = s.page(2, 0);
+        Map<String, Object> p = s.page(2, 0, NOW);
         assertEquals("m5", messages(p).get(0).get("text"));
         assertEquals("m4", messages(p).get(1).get("text"));
         long next = (Long) p.get("next");
-        p = s.page(2, next);
+        p = s.page(2, next, NOW);
         assertEquals("m3", messages(p).get(0).get("text"));
-        p = s.page(2, (Long) p.get("next"));
+        p = s.page(2, (Long) p.get("next"), NOW);
         assertEquals(1, messages(p).size());
         assertEquals(Json.NULL, p.get("next"));
     }
@@ -108,14 +108,47 @@ public class ChatStoreTest {
         s.add(GM, "c", "Ada", null, "zwei 👍", NOW - 2, true, NOW);
         ChatStore back = ChatStore.fromJson(s.toJson(), NOW);
         assertEquals(2, back.size());
-        Map<String, Object> m = messages(back.page(5, 0)).get(0);
+        Map<String, Object> m = messages(back.page(5, 0, NOW)).get(0);
         assertEquals("zwei 👍", m.get("text"));
         assertEquals(true, m.get("group"));
         // (a new message after the read gets a new id, never an old one)
         back.add(GM, "c", "Ada", "Ada", "drei", NOW - 1, true, NOW);
-        assertEquals(3L, messages(back.page(5, 0)).get(0).get("id"));
+        assertEquals(3L, messages(back.page(5, 0, NOW)).get(0).get("id"));
         assertEquals(0, ChatStore.fromJson("not json", NOW).size());
         assertEquals(0, ChatStore.fromJson("{\"messages\": [1, {\"id\": \"x\"}]}", NOW).size());
-        assertNull(ChatStore.fromJson("{}", NOW).page(1, 0).get("missing"));
+        assertNull(ChatStore.fromJson("{}", NOW).page(1, 0, NOW).get("missing"));
+    }
+
+    /**
+     * Buddy 0.2.0 privacy review I2: what grew older than the keeping time
+     * is never served, even when no new message came since; the caller is
+     * told to save.
+     */
+    @Test
+    public void aPageNeverServesWhatIsTooOld() {
+        ChatStore s = new ChatStore();
+        assertTrue(s.add(GM, "c", "t", "a", "old", NOW - ChatStore.KEEP_MS + 1000, false, NOW));
+        assertTrue(s.add(GM, "c", "t", "a", "new", NOW - 1000, false, NOW));
+        assertFalse(s.takePruned());
+        // (a day later, no new message: the old one is past the keeping time)
+        long later = NOW + 24L * 3600 * 1000;
+        Map<String, Object> p = s.page(10, 0, later);
+        List<Map<String, Object>> m = messages(p);
+        assertEquals(1, m.size());
+        assertEquals("new", m.get(0).get("text"));
+        assertEquals(1L, p.get("kept"));
+        assertTrue(s.takePruned());
+        assertFalse(s.takePruned());
+        // (the stored form no longer has it either)
+        assertFalse(s.toJson().contains("old"));
+        // (kept() prunes too)
+        assertEquals(0, s.kept(later + ChatStore.KEEP_MS));
+        assertTrue(s.takePruned());
+        // (a read of a stored form with old entries says so)
+        ChatStore t = new ChatStore();
+        t.add(GM, "c", "t", "a", "x", NOW - 1000, false, NOW);
+        ChatStore back = ChatStore.fromJson(t.toJson(), NOW + ChatStore.KEEP_MS);
+        assertEquals(0, back.size());
+        assertTrue(back.takePruned());
     }
 }

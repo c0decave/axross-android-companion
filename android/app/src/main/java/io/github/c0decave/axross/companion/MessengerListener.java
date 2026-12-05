@@ -155,14 +155,43 @@ public final class MessengerListener extends NotificationListenerService {
         return cs != null && cs.backend().anySubscribed("notification.posted");
     }
 
+    /**
+     * Android 15 and later mark notifications with sensitive content (one-
+     * time codes) in their ranking (buddy 0.2.0 privacy review I2). Null
+     * when Android says nothing - below 15, or the ranking can't be read:
+     * ChatCopy's heuristic decides then.
+     *
+     * <p>{@code Ranking#hasSensitiveContent} is not in the public SDK the
+     * app compiles against (a flagged/system API), so it is looked up by
+     * reflection on Android 15+ only; where the platform hides or lacks it
+     * the answer is null and the heuristic decides - never "not sensitive".
+     */
+    private Boolean sensitive(StatusBarNotification sbn) {
+        if (Build.VERSION.SDK_INT < 35) {
+            return null;
+        }
+        try {
+            RankingMap map = getCurrentRanking();
+            Ranking r = new Ranking();
+            if (map == null || !map.getRanking(sbn.getKey(), r)) {
+                return null;
+            }
+            Object v = Ranking.class.getMethod("hasSensitiveContent").invoke(r);
+            return v instanceof Boolean ? (Boolean) v : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) {
             return;
         }
         // revision 5: the SMS apps' chats kept (their own switch; whether a
-        // computer listens or not - that is the point of it)
-        ChatCopy.capture(this, sbn);
+        // computer listens or not - that is the point of it); never what
+        // Android marks as sensitive (one-time codes)
+        ChatCopy.capture(this, sbn, ChatCopy.wanted(this, sbn.getPackageName()) ? sensitive(sbn) : null);
         // (the check, the keeping and the event under one lock with the
         // switch's forgetAll: nothing is kept or sent once it is off - J4-5)
         synchronized (KEPT) {

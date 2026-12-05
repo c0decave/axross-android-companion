@@ -208,7 +208,8 @@ public class WireTest {
     public void unknownTypesAndTheEnd() throws Exception {
         refused("00 0000");
         refused("0a 0000");
-        refused("0e 0000");
+        refused("0e 0000"); // DEADLINE without its 8 bytes
+        refused("0f 0000");
         refused("ff 0000");
         // the end before a message: null (the computer closed); inside one: EOF
         assertNull(Control.read(new DataInputStream(new ByteArrayInputStream(new byte[0]))));

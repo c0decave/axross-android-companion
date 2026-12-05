@@ -51,6 +51,8 @@ final class Mirror {
     /** The input port of the HID devices (Android 15+, an app's display), or null. */
     private final String hidPort;
     private final long[] lastError = new long[16];
+    /** DEADLINE: late input is not done (read on the control thread). */
+    private final Deadline deadline = new Deadline();
     /** The picture's display as the input maps it (null until the source made it). */
     private volatile Capture.Info display;
     // source=camera
@@ -88,7 +90,8 @@ final class Mirror {
     void start() throws IOException {
         final OutputStream out = socket.getOutputStream();
         final InputStream in = socket.getInputStream();
-        int caps = Packets.CAP_CLOCK;
+        // (DEADLINE always: a computer that sends none sees no change)
+        int caps = Packets.CAP_CLOCK | Packets.CAP_DEADLINE;
         if (args.video) {
             caps |= Packets.CAP_VIDEO;
             // (MAXSIZE: the main display's stream only; a camera's and an
@@ -207,6 +210,16 @@ final class Mirror {
     }
 
     private void handle(Control c) {
+        if (c.type == Control.DEADLINE) {
+            deadline.set(c.deadline);
+            return;
+        }
+        // (late input - past the last DEADLINE - is dropped, or a HID
+        // report made neutral; releases and the other controls go on)
+        int when = deadline.decide(c, System.nanoTime() / 1000L);
+        if (when == Deadline.DROP) {
+            return;
+        }
         switch (c.type) {
             case Control.PING:
                 queue.urgent(Packets.pong(c.ping, System.nanoTime() / 1000L));
@@ -258,7 +271,7 @@ final class Mirror {
             case Control.HID_OPEN:
             case Control.HID_INPUT:
             case Control.HID_CLOSE:
-                hid(c);
+                hid(c, when == Deadline.NEUTRAL);
                 return;
             default:
                 break;
@@ -302,8 +315,12 @@ final class Mirror {
         }
     }
 
-    /** HID_OPEN, HID_INPUT, HID_CLOSE: through /dev/uhid; HID packets say what opened and closed. */
-    private void hid(Control c) {
+    /**
+     * HID_OPEN, HID_INPUT, HID_CLOSE: through /dev/uhid; HID packets say what
+     * opened and closed. {@code neutral}: a late HID_INPUT - the device's
+     * neutral report goes instead of it.
+     */
+    private void hid(Control c, boolean neutral) {
         Uhid u = uhid;
         if (u == null) {
             error(c.type, args.control ? "uhid unavailable" : "control off");
@@ -320,7 +337,7 @@ final class Mirror {
                 return;
             }
             case Control.HID_INPUT: {
-                String why = u.input(c.hidId, c.report);
+                String why = neutral ? u.neutral(c.hidId) : u.input(c.hidId, c.report);
                 if (why != null) {
                     error(c.type, why);
                     if (!u.has(c.hidId)) {
@@ -695,6 +712,11 @@ final class Mirror {
         // (the camera, the app's display, the HID devices: gone before the
         // process ends - and with it anyway)
         releaseSources();
+        long late = deadline.late();
+        if (late > 0) {
+            // (a count only: never what the input was)
+            Main.warn("late input not done: " + late + " messages", null);
+        }
         try {
             socket.close();
         } catch (IOException ex) {

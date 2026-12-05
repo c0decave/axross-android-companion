@@ -63,6 +63,98 @@ public class HidTest {
         }
     }
 
+    /** The (usage page, usage) of each Input item's fields, in report order, and each field's bits and range. */
+    private static java.util.List<String> inputFields(byte[] d) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.List<Long> usages = new java.util.ArrayList<>();
+        long page = 0;
+        long size = 0;
+        long count = 0;
+        long min = 0;
+        long max = 0;
+        long usageMin = -1;
+        for (int i = 0; i < d.length;) {
+            int prefix = d[i] & 0xff;
+            int len = prefix & 3;
+            if (len == 3) {
+                len = 4;
+            }
+            long value = 0;
+            for (int k = 0; k < len; k++) {
+                value |= (long) (d[i + 1 + k] & 0xff) << (8 * k);
+            }
+            int tag = prefix & 0xfc;
+            if (tag == 0x04) {
+                page = value;
+            } else if (tag == 0x08) {
+                usages.add(value);
+            } else if (tag == 0x18) {
+                usageMin = value;
+            } else if (tag == 0x28) {
+                for (long u = usageMin; u <= value; u++) {
+                    usages.add(u);
+                }
+            } else if (tag == 0x14) {
+                min = value;
+            } else if (tag == 0x24) {
+                max = value;
+            } else if (tag == 0x74) {
+                size = value;
+            } else if (tag == 0x94) {
+                count = value;
+            } else if (tag == 0x84) {
+                fail("no report id expected");
+            } else if (tag == 0xa0) {
+                // (a main item: the local items so far - the collection's usage - are its)
+                usages.clear();
+            } else if (tag == 0x80) {
+                for (int n = 0; n < count; n++) {
+                    String usage = n < usages.size() ? String.format("%02x:%02x", page, usages.get(n)) : "const";
+                    out.add(usage + " " + size + "b " + min + ".." + max);
+                }
+                usages.clear();
+            }
+            i += 1 + len;
+        }
+        return out;
+    }
+
+    /**
+     * Buddy 0.2.0 correctness review I5: the right stick on Generic Desktop
+     * Z/Rz, the triggers on Simulation Controls Brake/Accelerator (scrcpy's
+     * usages: Android's AXIS_Z/RZ and AXIS_BRAKE/GAS) - and the report the
+     * same bytes as before (fields, order, sizes, ranges, no report id).
+     */
+    @Test
+    public void theGamepadsRightStickIsZRzAndItsTriggersBrakeAndGas() {
+        byte[] g = Hid.descriptor(Control.HID_GAMEPAD);
+        java.util.List<String> f = inputFields(g);
+        assertEquals(java.util.Arrays.asList(
+                "01:30 16b 0..65535", "01:31 16b 0..65535", // left stick X, Y
+                "01:32 16b 0..65535", "01:35 16b 0..65535", // right stick Z, Rz
+                "02:c5 16b 0..32767", "02:c4 16b 0..32767", // L2 Brake, R2 Accelerator
+                "09:01 1b 0..1", "09:02 1b 0..1", "09:03 1b 0..1", "09:04 1b 0..1",
+                "09:05 1b 0..1", "09:06 1b 0..1", "09:07 1b 0..1", "09:08 1b 0..1",
+                "09:09 1b 0..1", "09:0a 1b 0..1", "09:0b 1b 0..1", "09:0c 1b 0..1",
+                "09:0d 1b 0..1", "09:0e 1b 0..1", "09:0f 1b 0..1", "09:10 1b 0..1",
+                "01:39 4b 1..8", // the hat
+                "const 4b 1..8"), f);
+        assertEquals(15, Hid.reportSize(Control.HID_GAMEPAD));
+        assertEquals(15 * 8, inputBits(g));
+        // (the bytes themselves: X, Y, Z, Rz; Simulation Controls, Brake, Accelerator)
+        assertTrue(contains(g, WireTest.hex("09300931 09320935")));
+        assertTrue(contains(g, WireTest.hex("0502 09c5 09c4")));
+    }
+
+    private static boolean contains(byte[] haystack, byte[] needle) {
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            if (java.util.Arrays.equals(java.util.Arrays.copyOfRange(haystack, i, i + needle.length), needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Test
     public void create2() {
         byte[] r = Hid.create2(Control.HID_KEYBOARD, null);

@@ -93,6 +93,15 @@ final class Uhid {
         }
     }
 
+    /** Device {@code id}'s neutral report (a late HID_INPUT: nothing pressed); null when it went, else why not. */
+    synchronized String neutral(int id) {
+        Device d = devices.get(id);
+        if (d == null) {
+            return "uhid: no such device";
+        }
+        return input(id, Hid.neutral(d.kind));
+    }
+
     /** Closes device {@code id}; whether it was open. */
     synchronized boolean close(int id) {
         Device d = devices.remove(id);

@@ -33,6 +33,7 @@
     </plurals>
     <string name="note_default_title">Make your messaging app the default again</string>
     <string name="note_default_after_restore">The restore is done. Tap to choose your own messaging app as the default SMS app again.</string>
+    <string name="note_default_after_restore_stopped">The restore stopped before it was done (the computer went away or gave up). Tap to choose your own messaging app as the default SMS app again.</string>
     <string name="note_default_sms_arrived">A new SMS arrived and was stored while axross companion is the default SMS app. Tap to make your own messaging app the default again.</string>
     <string name="note_default_mms_arrived">An MMS arrived while axross companion is the default SMS app. The companion cannot download MMS, so this one may be lost. Tap to make your own messaging app the default again, so that the next ones arrive.</string>
 
@@ -79,7 +80,7 @@
     <string name="turn_off">Turn off</string>
     <string name="chat_copy_title">Chats of the SMS app (RCS)</string>
     <string name="optin_chat_copy">Keep a copy of new chat messages for the computer</string>
-    <string name="chat_copy_note">Google Messages keeps RCS chats in its own storage, which no other app can read. With this on, the messages that Google Messages and Samsung Messages show in their notifications are kept here from now on (never older ones): at most 5,000, at most 30 days, encrypted with a key in this phone\'s keystore, never backed up, never logged. The computer reads them only while this is on. Turning it off deletes them. Also needs notification access for the companion in Settings.</string>
+    <string name="chat_copy_note">Google Messages keeps RCS chats in its own storage, which no other app can read. With this on, the messages that Google Messages and Samsung Messages show in their notifications are kept here from now on (never older ones), except one-time codes (on Android 15 and later the ones Android marks as sensitive, below that messages with a 4 to 8 digit number and a word like code, PIN or password): at most 5,000, at most 30 days, encrypted with a key in this phone\'s keystore, never backed up, never logged. The computer reads them only while this is on. Turning it off deletes them. Also needs notification access for the companion in Settings.</string>
     <string name="chat_copy_clear">Delete the kept chat messages</string>
     <string name="chat_copy_cleared">The kept chat messages are deleted</string>
 </resources>

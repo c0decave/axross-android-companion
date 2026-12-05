@@ -867,9 +867,28 @@ of a blob reference. Files with mode 0600.
    "rejected": n, "previous_default_sms_package": str|null}`. The companion
    then shows a notification asking the user to make their own messaging
    app the default again (Android does not let an app give the role back by
-   itself).
+   itself), when the restore was `approved` and the companion is still the
+   default. Since 0.3.1 `end` is taken in every state but ended, on the
+   session that began the restore only (`not_found` otherwise, and for a
+   second `end`): `waiting_for_user` (the client cancelled or gave up while
+   the phone asks: the question's notification is withdrawn, a later tap on
+   it takes nothing), `approved`, `denied`, `not_default_sms_app`,
+   `expired`. A client sends it after any error, cancel or timeout once
+   `begin` succeeded.
 
-One restore at a time on the phone (`busy`).
+One restore at a time on the phone (`busy`). A restore belongs to its
+session: when that session closes the restore ends as if it had sent `end`
+(an `approved` one asks the user to give the default SMS app back, a
+waiting one's question is withdrawn and the SMS role is no longer asked
+for it), and a restore whose session is gone never makes a new `begin`
+`busy` (0.3.1; before, an interrupted restore stayed `busy` until the
+companion's process ended).
+
+A chunk item the companion does not restore (`body` over 100 000 UTF-16
+units, `address` over 256 - since 0.3.1 -, an unknown `box`, an MMS) is
+counted in `rejected`; the chunk itself is still answered with its counts.
+A malformed item (not an object, no `date`, a field of the wrong type)
+fails the chunk with `bad_request`.
 
 ## 8. Events
 
@@ -1365,8 +1384,13 @@ notifications in Android's MessagingStyle, never group summaries): each
 message's conversation, title, sender name (or none: the phone's user),
 text (cut to 4000) and time. They are kept whether a computer is
 connected or not, de-duplicated (a notification repeats its recent
-messages), at most 5000 and 30 days, encrypted (AES-256-GCM, a key in the
-Android keystore) in the app's no-backup folder, never logged. Turning
+messages), at most 5000 and 30 days (since 0.3.1 also pruned whenever the
+copy is read: `chats.list` never serves an older one), encrypted
+(AES-256-GCM, a key in the Android keystore) in the app's no-backup
+folder, never logged. One-time codes are not kept (0.3.1): on Android 15
+and later no message of a notification Android marks as sensitive, below
+that no message that looks like one (a 4-8 digit code together with a
+word such as code, OTP, PIN or password; docs/SECURITY.md). Turning
 the switch off deletes them and the key; so do the app's button and
 `chats.clear`. It needs notification access, as the mirror does, but not
 the `notifications` switch or a ticked app. Messages from before the
