@@ -134,9 +134,13 @@ all messages"). Also revision 5, also ignorable by a client of revision 4:
 
 - One script builds every ADB helper's jar (`scripts/ci/build_helper.sh
   NAME`: its tests, two builds from clean, the same bytes; the old
-  `build_<name>.sh` call it), one matrix job of the release builds them;
-  the publish job refuses a missing or other file - the APK and the three
-  jars, all four in `SHA256SUMS`.
+  `build_<name>.sh` call it), one matrix job of the release builds them
+  (each to its end: one failing helper does not cancel the others); a
+  download a repository refused for its rate is tried again, a Gradle
+  failure is annotated with its reason, and two builds that differ are
+  shown entry by entry (`scripts/ci/helper_diff.py`); the publish job
+  refuses a missing or other file - the APK and the three jars, all four
+  in `SHA256SUMS`.
 - `SHA256SUMS` is signed with the companion release key
   (`SHA256SUMS.sig`, `scripts/sign_release.py`, its public half in
   `security/release-keys.txt`): axross-android-buddy and axross deliver the

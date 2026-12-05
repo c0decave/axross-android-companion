@@ -128,7 +128,9 @@ jobs:
   helper:
     needs: [check, ci]
     strategy:
-      fail-fast: true
+      # (each helper's result of its own: one that fails does not cancel
+      # the others)
+      fail-fast: false
       matrix:
         name: [audio, mirror, display]
     runs-on: ubuntu-24.04

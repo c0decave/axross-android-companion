@@ -45,9 +45,42 @@ if [ -z "$VERSION" ] || [ "$CONSTANT" != "$VERSION" ]; then
     exit 1
 fi
 
+# One Gradle run, its output kept: a failure is annotated with Gradle's own
+# "What went wrong" (the job log may be out of reach), and a download that
+# Maven Central or Google's Maven refused for its rate (HTTP 429) or a
+# connection that broke is tried again, at most three times in all.
+gradle_do() { # what, then Gradle's arguments
+    local what=$1 log attempt status why
+    shift
+    log=$(mktemp)
+    for attempt in 1 2 3; do
+        set +e
+        "${GRADLE[@]}" "$@" 2>&1 | tee "$log"
+        status=${PIPESTATUS[0]}
+        set -e
+        if [ "$status" -eq 0 ]; then
+            rm -f "$log"
+            return 0
+        fi
+        if [ "$attempt" -lt 3 ] && grep -Eq 'status code 429|Too Many Requests|Connection reset|Read timed out|Could not GET' "$log"; then
+            echo "::warning title=$TITLE gradle $what::a repository refused or dropped a download (attempt $attempt): again in $((attempt * 60)) s"
+            sleep $((attempt * 60))
+            continue
+        fi
+        why=$(awk '/^\* What went wrong:/{on=1} /^\* Try:/{on=0} on' "$log" | head -c 3500)
+        [ -n "$why" ] || why=$(grep -E 'FAILED|error:|Error' "$log" | tail -30 | head -c 3500)
+        why=${why//'%'/'%25'}
+        why=${why//$'\r'/'%0D'}
+        why=${why//$'\n'/'%0A'}
+        echo "::error title=$TITLE gradle $what::$why"
+        rm -f "$log"
+        return "$status"
+    done
+}
+
 # The helper's JVM tests; a failure annotated per test (the HTML report and
 # the job log may be out of reach).
-if ! "${GRADLE[@]}" ":$NAME:testDebugUnitTest"; then
+if ! gradle_do tests ":$NAME:testDebugUnitTest"; then
     python3 -I - "android/$NAME/build/test-results/testDebugUnitTest" "$TITLE" <<'PY' || true
 import glob, os, sys, xml.etree.ElementTree as ET
 n = 0
@@ -70,19 +103,23 @@ mkdir -p "$OUT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 for round in 1 2; do
-    "${GRADLE[@]}" ":$NAME:clean" ":$NAME:assembleRelease"
+    gradle_do "release, round $round" ":$NAME:clean" ":$NAME:assembleRelease"
     APK=$(find "android/$NAME/build/outputs/apk/release" -name '*.apk' -print -quit)
     if [ -z "$APK" ]; then
         echo "::error title=$TITLE::no release APK of :$NAME was built"
         ls -R "android/$NAME/build/outputs" || true
         exit 1
     fi
+    cp "$APK" "$TMP/round-$round.apk"
     python3 -I scripts/ci/helper_jar.py "$APK" "$TMP/round-$round.jar"
 done
 FIRST=$(sha256sum "$TMP/round-1.jar" | cut -d' ' -f1)
 SECOND=$(sha256sum "$TMP/round-2.jar" | cut -d' ' -f1)
 if [ "$FIRST" != "$SECOND" ]; then
     echo "::error title=$TITLE::not reproducible: $FIRST, then $SECOND"
+    # (what differs: each APK's and jar's entries with size, CRC and
+    # SHA-256, and in a dex the first differing offset and its section)
+    python3 -I scripts/ci/helper_diff.py "$TITLE" "$TMP/round-1.apk" "$TMP/round-2.apk" "$TMP/round-1.jar" "$TMP/round-2.jar" || true
     exit 1
 fi
 JAR="$OUT/$TITLE-$VERSION.jar"
