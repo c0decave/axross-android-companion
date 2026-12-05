@@ -57,8 +57,10 @@ final class Restore {
         }
         // (one whose session went without its close ending it: ended now)
         after(states.reap(alive), R.string.note_default_after_restore_stopped);
+        // (the companion still the default from an earlier restore: that
+        // one's previous default is the user's app - confirmation review I1)
         final RestoreStates.State s = states.begin(call.session().number, req.smsCount, req.source,
-                Perms.defaultSmsPackage(context), alive);
+                Perms.defaultSmsPackage(context), context.getPackageName(), alive);
         call.ok(Json.obj("restore_id", s.id, "state", WAITING));
         L.i("restore " + s.id + ": asking the user");
         Notes.restoreQuestion(context, s.id, s.count);

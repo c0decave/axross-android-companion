@@ -18,6 +18,10 @@ client of 0.3.0 expects.
   restore's own session; on a waiting restore (the computer cancelled
   while the phone asks) it withdraws the question too. The states are in
   `protocol/RestoreStates` (`RestoreStatesTest`).
+- A restore begun while the companion is still the default SMS app from
+  an earlier, interrupted restore reports the user's own messaging app as
+  `previous_default_sms_package`, not the companion (buddy confirmation
+  review I1; `RestoreStatesTest.theNextRestoreKeepsTheUsersAppAsThePreviousDefault`).
 - A restored SMS whose body is over 100 000 or whose address is over 256
   UTF-16 units is counted as `rejected`; the rest of its chunk is
   restored, where before the whole chunk failed with `bad_request` (buddy

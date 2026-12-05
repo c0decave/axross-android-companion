@@ -117,16 +117,37 @@ public final class RestoreStates {
      * backup.restore.begin: a new restore, waiting for the user. Busy while
      * another one runs on a session that is still there; one of a session
      * that is gone counts as ended.
+     *
+     * @param defaultNow the default SMS app's package now
+     * @param ownPackage the companion's own package
      */
-    public synchronized State begin(long sessionNumber, int count, String source, String previousDefault,
-            LongPredicate alive) throws RequestException {
+    public synchronized State begin(long sessionNumber, int count, String source, String defaultNow,
+            String ownPackage, LongPredicate alive) throws RequestException {
         State old = current;
         if (old != null && !finished(old.state) && alive.test(old.sessionNumber)) {
             throw new RequestException(ErrorCode.BUSY, "a restore is in progress");
         }
-        State s = new State(nextId++, sessionNumber, count, source, previousDefault);
+        State s = new State(nextId++, sessionNumber, count, source, previousDefault(old, defaultNow, ownPackage));
         current = s;
         return s;
+    }
+
+    /**
+     * The user's own default SMS app, as a new restore reports it (buddy
+     * 0.2.0 confirmation review I1): while the companion is still the
+     * default - made so for an earlier restore that ended (by end, its
+     * session's close or a reap) before the user gave the role back - the
+     * default now is the companion itself, so the earlier restore's
+     * {@code previousDefault} (read while the user's app still was the
+     * default) is taken instead. Otherwise the default now.
+     */
+    static String previousDefault(State old, String defaultNow, String ownPackage) {
+        boolean companionIsDefault = ownPackage != null && ownPackage.equals(defaultNow);
+        if (companionIsDefault && old != null && old.previousDefault != null
+                && !old.previousDefault.equals(ownPackage)) {
+            return old.previousDefault;
+        }
+        return defaultNow;
     }
 
     /**
