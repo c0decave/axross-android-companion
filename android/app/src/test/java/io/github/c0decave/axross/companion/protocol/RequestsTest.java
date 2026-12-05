@@ -123,6 +123,55 @@ public class RequestsTest {
         }
     }
 
+    /**
+     * Buddy 0.2.0 review L6: a body or address over the limit (counted in
+     * UTF-16 units, as the PC now bounds them) rejects that one item; the
+     * chunk itself is still answered.
+     */
+    @Test
+    public void anOverLongRestoreItemIsRejectedAloneNotTheChunk() throws Exception {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < Requests.MAX_RESTORE_BODY; i++) {
+            b.append('x');
+        }
+        String atLimit = b.toString();
+        String over = atLimit + "x";
+        assertEquals(100_001, over.length());
+        // (emoji: two UTF-16 units each - 50 001 of them are over the limit)
+        StringBuilder e = new StringBuilder();
+        for (int i = 0; i < 50_001; i++) {
+            e.append("\uD83D\uDC4D");
+        }
+        StringBuilder a = new StringBuilder();
+        for (int i = 0; i < Requests.MAX_RESTORE_ADDRESS; i++) {
+            a.append('1');
+        }
+        Object fine = Json.obj("kind", "sms", "address", "+1555", "date", 5L, "box", "inbox", "body", "hi");
+        Object[] items = {
+            fine,
+            Json.obj("kind", "sms", "address", "+1555", "date", 5L, "box", "inbox", "body", over),
+            Json.obj("kind", "sms", "address", "+1555", "date", 5L, "box", "inbox", "body", e.toString()),
+            Json.obj("kind", "sms", "address", a + "1", "date", 5L, "box", "inbox", "body", "hi"),
+            Json.obj("kind", "sms", "address", a.toString(), "date", 5L, "box", "inbox", "body", atLimit),
+        };
+        // (the chunk parses: its items are checked one by one)
+        Requests.RestoreChunk chunk = (Requests.RestoreChunk) Requests.parse("backup.restore.chunk",
+                new Params(Json.obj("restore_id", 1L, "items", new java.util.ArrayList<Object>(Arrays.asList(items)))));
+        assertEquals(5, chunk.items.size());
+        int ok = 0;
+        int rejected = 0;
+        for (Object item : chunk.items) {
+            if (Requests.restoreSms(item) == null) {
+                rejected++;
+            } else {
+                ok++;
+            }
+        }
+        assertEquals(2, ok);
+        assertEquals(3, rejected);
+        assertEquals(Requests.MAX_RESTORE_BODY, Requests.restoreSms(items[4]).body.length());
+    }
+
     @Test
     public void boxNames() {
         for (int t = 1; t <= 6; t++) {

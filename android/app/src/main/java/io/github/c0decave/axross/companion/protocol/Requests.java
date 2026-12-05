@@ -477,10 +477,17 @@ public final class Requests {
         return new Events(out);
     }
 
+    /** A restored SMS's body and address at most (UTF-16 units, Java's String length). */
+    public static final int MAX_RESTORE_BODY = 100_000;
+    public static final int MAX_RESTORE_ADDRESS = 256;
+
     /**
      * One item of a restore chunk. Returns null for an item that is not an
-     * SMS this version restores (counted as "rejected"); throws for one
-     * that is malformed.
+     * SMS this version restores, or one whose body or address is longer
+     * than {@link #MAX_RESTORE_BODY} / {@link #MAX_RESTORE_ADDRESS} (counted
+     * as "rejected": that one item, never the whole chunk - buddy 0.2.0
+     * review L6); throws for one that is malformed (not an object, a field
+     * of the wrong type, no date).
      */
     @SuppressWarnings("unchecked")
     public static RestoreSms restoreSms(Object item) throws RequestException {
@@ -491,11 +498,15 @@ public final class Requests {
         if (!KIND_SMS.equals(p.optString("kind", 1, 8))) {
             return null;
         }
-        String address = p.optString("address", 0, 256);
-        String body = p.optString("body", 0, 100_000);
+        String address = p.optString("address", 0, Integer.MAX_VALUE);
+        String body = p.optString("body", 0, Integer.MAX_VALUE);
         String box = p.reqString("box", 1, 16);
         int type = smsType(box);
         if (type == 0) {
+            return null;
+        }
+        if ((address != null && address.length() > MAX_RESTORE_ADDRESS)
+                || (body != null && body.length() > MAX_RESTORE_BODY)) {
             return null;
         }
         return new RestoreSms(address == null ? "" : address, body == null ? "" : body,

@@ -884,6 +884,12 @@ for it), and a restore whose session is gone never makes a new `begin`
 `busy` (0.3.1; before, an interrupted restore stayed `busy` until the
 companion's process ended).
 
+A chunk item the companion does not restore (`body` over 100 000 UTF-16
+units, `address` over 256 - since 0.3.1 -, an unknown `box`, an MMS) is
+counted in `rejected`; the chunk itself is still answered with its counts.
+A malformed item (not an object, no `date`, a field of the wrong type)
+fails the chunk with `bad_request`.
+
 ## 8. Events
 
 | event | to | data |
