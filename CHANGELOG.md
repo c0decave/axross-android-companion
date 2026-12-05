@@ -15,6 +15,10 @@ companion 0.3.0 answers `unknown_method`, and the buddy falls back).
   phone's default SMS app (`ACTION_VIEW` on
   `content://mms-sms/conversations/<id>`), through the accessibility
   service; with it off: `service_disabled`.
+- `thread.open` acts as the phone's user: it needs the remote-control
+  switch (`opt_in_required`, as `notification.open`), READ_SMS and a token
+  of the input rate limit, besides the accessibility service (buddy
+  confirmation review L5; `ThreadOpenTest`).
 - PROTOCOL.md, the schema and the request fixtures describe both; JVM
   tests for the sizes, the URI and the parameters (ThumbsTest).
 

@@ -334,13 +334,16 @@ final class Backend implements Session.Handler {
             case "thread.open": {
                 // (revision 5, companion 0.3.1) only through the
                 // accessibility service, which Android lets start an
-                // activity from the background; the SMS app shows it
+                // activity from the background; the SMS app shows it. It
+                // acts as the phone's user: remote control on, READ_SMS,
+                // the input rate limit (confirmation review L5)
                 long threadId = (Long) v;
                 ControlService cs = ControlService.get();
-                if (cs == null) {
-                    throw new RequestException(ErrorCode.SERVICE_DISABLED,
-                            "the companion's accessibility service is off: the conversation can't be opened from here");
-                }
+                io.github.c0decave.axross.companion.protocol.ThreadOpen.check(
+                        OptIns.on(service, io.github.c0decave.axross.companion.protocol.ThreadOpen.OPT_IN),
+                        Perms.has(service, "READ_SMS"), cs != null,
+                        () -> inputLimits.computeIfAbsent(session.number,
+                                n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime)).tryAcquire());
                 try {
                     cs.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
                             android.net.Uri.parse(Thumbs.conversationUri(threadId)))

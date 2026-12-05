@@ -807,10 +807,13 @@ checks the capability `mms.thumbnail` first.
 `{thread_id}` → `{"thread_id": 5}`: the conversation opened in the
 phone's default SMS app (`ACTION_VIEW` on
 `content://mms-sms/conversations/<thread_id>`), on the phone's screen. It
-goes through the companion's accessibility service, which Android lets
-start an activity from the background: with the service off,
-`service_disabled`; no app that opens it, or Android refusing:
-`unavailable`. Nothing is read or changed; the SMS app shows what it
+acts as the phone's user, so it needs, checked in this order: the switch
+`control` (remote control; `opt_in_required` `{"optin": "control"}`, as
+`notification.open`), READ_SMS (`permission_denied`), the companion's
+accessibility service, which Android lets start an activity from the
+background (`service_disabled`), and a token of the session's input rate
+limit (`rate_limited` with `retry_after_ms`, the `input.*` budget). No app
+that opens it, or Android refusing: `unavailable`. Nothing is read or changed; the SMS app shows what it
 shows. A companion 0.3.0 answers `unknown_method`: a client checks the
 capability `thread.open` first (a client may open it over ADB instead:
 `am start -a android.intent.action.VIEW -d content://mms-sms/conversations/<id>`).
