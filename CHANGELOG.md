@@ -1,10 +1,15 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.3.1 - unreleased
 
-Fixes from the four reviews of axross-android-buddy 0.2.0. No protocol
-revision: `backup.restore.end` and a session's close do more, as a
-client of 0.3.0 expects.
+The companion axross-android-buddy 0.2.0 needs: fixes from its four
+reviews, and two requests for its Messages page. Protocol 2, revision 5
+still - the new requests each have a capability (a companion 0.3.0
+answers `unknown_method`, and the buddy falls back), and
+`backup.restore.end` and a session's close do more, as a client of
+0.3.0 expects.
+
+### Fixes
 
 - An interrupted SMS restore no longer leaves the companion behind as the
   default SMS app (buddy correctness F2, robustness M3). A restore ends
@@ -51,6 +56,25 @@ client of 0.3.0 expects.
 - Lint: `Calls.slots` checks READ_PHONE_STATE with `checkSelfPermission`
   where lint sees it (MissingPermission at `Calls.java:77`); the check is
   the same as before.
+
+### Messages: MMS pictures and opening a conversation
+
+- `mms.thumbnail` (capability `mms.thumbnail`, READ_SMS): an MMS picture
+  decoded sampled down on the phone, scaled so its longest side is at most
+  `max_side` (64..1024, 320 by default) and sent as a JPEG with its size -
+  the conversation shows pictures without fetching whole parts. Not a
+  picture: `unavailable`; over 24 MiB: `too_large`.
+- `thread.open` (capability `thread.open`): the conversation opened in the
+  phone's default SMS app (`ACTION_VIEW` on
+  `content://mms-sms/conversations/<id>`), through the accessibility
+  service; with it off: `service_disabled`.
+- `thread.open` acts as the phone's user: it needs the remote-control
+  switch (`opt_in_required`, as `notification.open`), READ_SMS and a token
+  of the input rate limit, besides the accessibility service (buddy
+  confirmation review L5; `ThreadOpenTest`).
+- PROTOCOL.md, the schema and the request fixtures describe both; JVM
+  tests for the sizes, the URI and the parameters (ThumbsTest).
+
 
 ## 0.3.0 - 2026-12-05
 

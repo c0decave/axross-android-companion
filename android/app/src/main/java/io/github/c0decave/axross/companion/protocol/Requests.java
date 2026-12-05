@@ -141,6 +141,17 @@ public final class Requests {
     }
 
     /** One message (kind and id), or - with kind null - a whole thread. */
+    /** mms.thumbnail (revision 5, companion 0.3.1): a part, its longest side. */
+    public static final class Thumbnail {
+        public final long partId;
+        public final int maxSide;
+
+        Thumbnail(long partId, int maxSide) {
+            this.partId = partId;
+            this.maxSide = maxSide;
+        }
+    }
+
     public static final class Target {
         public final String kind;
         public final long id;
@@ -331,6 +342,13 @@ public final class Requests {
                 return p.reqId("id");
             case "mms.part_data":
                 return p.reqId("part_id");
+            // revision 5, companion 0.3.1: a picture made small on the
+            // phone; the conversation opened in the SMS app
+            case "mms.thumbnail":
+                return new Thumbnail(p.reqId("part_id"),
+                        p.optInt("max_side", Thumbs.DEFAULT_SIDE, Thumbs.MIN_SIDE, Thumbs.MAX_SIDE));
+            case "thread.open":
+                return p.reqId("thread_id");
             case "mms.send":
                 throw new RequestException(ErrorCode.NOT_IMPLEMENTED, "mms.send is not in this protocol version");
             case "subscribe":

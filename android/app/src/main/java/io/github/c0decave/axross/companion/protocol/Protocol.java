@@ -28,7 +28,11 @@ public final class Protocol {
      * messages.stats (counts of the message store and of what the provider
      * keeps from the companion), threads of orphaned messages in
      * threads.list, MMS "m_type"; the switch chat_copy with chats.list and
-     * chats.clear, and the capabilities messages.stats and chats.
+     * chats.clear, and the capabilities messages.stats and chats;
+     * within revision 5 (companion 0.3.1) - mms.thumbnail (an MMS picture
+     * made small on the phone) and thread.open (the conversation opened in
+     * the default SMS app, through the accessibility service), each with
+     * its capability: a client checks them, a companion 0.3.0 has neither.
      */
     public static final int REVISION = 5;
     public static final List<Long> SUPPORTED = Collections.singletonList(2L);
@@ -80,7 +84,10 @@ public final class Protocol {
             // read (counts only); the kept copy of the SMS apps' chats
             "messages.stats", "chats",
             // revision 5: the call log, read only - needs READ_CALL_LOG
-            "calls.list"));
+            "calls.list",
+            // revision 5, companion 0.3.1: an MMS picture made small; a
+            // conversation opened on the phone's screen
+            "mms.thumbnail", "thread.open"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user
