@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Main {
     /** The helper's version: the companion's (gradle.properties; a unit test checks they agree). */
-    public static final String VERSION = "0.3.0";
+    public static final String VERSION = "0.3.1";
     /** No client within this long: ERROR timeout. */
     static final long ACCEPT_TIMEOUT_MS = 15_000;
     private static final int UID_ROOT = 0;

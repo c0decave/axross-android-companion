@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Main {
     /** The helper's version: the companion's (gradle.properties; a unit test checks they agree). */
-    public static final String VERSION = "0.3.0";
+    public static final String VERSION = "0.3.1";
     /** How often the phone's wake state is looked at while the display is off. */
     static final long POLL_MS = 1000;
     /** The guard must say ready within this long. */

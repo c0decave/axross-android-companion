@@ -10,7 +10,7 @@ import org.junit.Test;
 
 /** The command line (docs/ADB-AUDIO.md, "Start"). */
 public class ArgsTest {
-    private static final String V = "0.3.0";
+    private static final String V = "0.3.1";
     private static final String SOCKET = "socket=axross-audio-0123456789abcdef";
     private static final String JAR = "/data/local/tmp/axross-adb-audio-0123456789abcdef.jar";
 
@@ -39,7 +39,7 @@ public class ArgsTest {
 
     @Test
     public void defaults() throws Exception {
-        Args a = parse("version=0.3.0", SOCKET);
+        Args a = parse("version=0.3.1", SOCKET);
         assertEquals("axross-audio-0123456789abcdef", a.socket);
         assertEquals(Args.PLAYBACK, a.source);
         assertTrue(a.keep);
@@ -48,49 +48,49 @@ public class ArgsTest {
 
     @Test
     public void everything() throws Exception {
-        Args a = parse(SOCKET, "source=playback", "keep=0", "cleanup=" + JAR, "version=0.3.0");
+        Args a = parse(SOCKET, "source=playback", "keep=0", "cleanup=" + JAR, "version=0.3.1");
         assertEquals(Args.PLAYBACK, a.source);
         assertFalse(a.keep);
         assertEquals(JAR, a.cleanup);
-        a = parse("version=0.3.0", SOCKET, "source=submix", "keep=0");
+        a = parse("version=0.3.1", SOCKET, "source=submix", "keep=0");
         assertEquals(Args.SUBMIX, a.source);
         assertFalse(a.keep);
         // (the submix never keeps the phone playing: no keep given is keep=0)
-        a = parse("version=0.3.0", SOCKET, "source=submix");
+        a = parse("version=0.3.1", SOCKET, "source=submix");
         assertFalse(a.keep);
     }
 
     @Test
     public void theVersionComesFirst() {
-        refused("ERROR version 0.3.0", SOCKET);
-        refused("ERROR version 0.3.0", "version=0.2.1", SOCKET);
-        refused("ERROR version 0.3.0", "version=", SOCKET);
+        refused("ERROR version 0.3.1", SOCKET);
+        refused("ERROR version 0.3.1", "version=0.2.1", SOCKET);
+        refused("ERROR version 0.3.1", "version=", SOCKET);
         // (an unknown argument of a newer computer side: the version says why)
-        refused("ERROR version 0.3.0", "version=0.4.0", SOCKET, "codec=opus");
-        refused("ERROR version 0.3.0");
+        refused("ERROR version 0.3.1", "version=0.4.0", SOCKET, "codec=opus");
+        refused("ERROR version 0.3.1");
     }
 
     @Test
     public void eachArgumentIsChecked() {
-        refused("ERROR args socket", "version=0.3.0");
-        refused("ERROR args socket", "version=0.3.0", "socket=axross-audio-0123");
-        refused("ERROR args socket", "version=0.3.0", "socket=axross-audio-0123456789ABCDEF");
-        refused("ERROR args socket", "version=0.3.0", "socket=axross-mirror-0123456789abcdef");
-        refused("ERROR args socket", "version=0.3.0", SOCKET, SOCKET);
-        refused("ERROR args source", "version=0.3.0", SOCKET, "source=mic");
-        refused("ERROR args source", "version=0.3.0", SOCKET, "source=");
-        refused("ERROR args keep", "version=0.3.0", SOCKET, "keep=2");
-        refused("ERROR args keep", "version=0.3.0", SOCKET, "keep=yes");
+        refused("ERROR args socket", "version=0.3.1");
+        refused("ERROR args socket", "version=0.3.1", "socket=axross-audio-0123");
+        refused("ERROR args socket", "version=0.3.1", "socket=axross-audio-0123456789ABCDEF");
+        refused("ERROR args socket", "version=0.3.1", "socket=axross-mirror-0123456789abcdef");
+        refused("ERROR args socket", "version=0.3.1", SOCKET, SOCKET);
+        refused("ERROR args source", "version=0.3.1", SOCKET, "source=mic");
+        refused("ERROR args source", "version=0.3.1", SOCKET, "source=");
+        refused("ERROR args keep", "version=0.3.1", SOCKET, "keep=2");
+        refused("ERROR args keep", "version=0.3.1", SOCKET, "keep=yes");
         // (the submix cannot keep the phone playing: refused, not changed)
-        refused("ERROR args keep", "version=0.3.0", SOCKET, "source=submix", "keep=1");
-        refused("ERROR args cleanup", "version=0.3.0", SOCKET, "cleanup=/data/local/tmp/other.jar");
-        refused("ERROR args cleanup", "version=0.3.0", SOCKET,
+        refused("ERROR args keep", "version=0.3.1", SOCKET, "source=submix", "keep=1");
+        refused("ERROR args cleanup", "version=0.3.1", SOCKET, "cleanup=/data/local/tmp/other.jar");
+        refused("ERROR args cleanup", "version=0.3.1", SOCKET,
                 "cleanup=/data/local/tmp/axross-adb-mirror-0123456789abcdef.jar");
-        refused("ERROR args mic", "version=0.3.0", SOCKET, "mic=1");
-        refused("ERROR args keep", "version=0.3.0", SOCKET, "keep");
+        refused("ERROR args mic", "version=0.3.1", SOCKET, "mic=1");
+        refused("ERROR args keep", "version=0.3.1", SOCKET, "keep");
         // (a key that is not ours is never echoed)
-        refused("ERROR args ?", "version=0.3.0", SOCKET, "X$(reboot)=1");
-        refused("ERROR args ?", "version=0.3.0", SOCKET, "=1");
+        refused("ERROR args ?", "version=0.3.1", SOCKET, "X$(reboot)=1");
+        refused("ERROR args ?", "version=0.3.1", SOCKET, "=1");
     }
 
     @Test
@@ -103,8 +103,8 @@ public class ArgsTest {
 
     @Test
     public void whatEachAndroidCanDo() throws Exception {
-        Args playback = parse("version=0.3.0", SOCKET);
-        Args submix = parse("version=0.3.0", SOCKET, "source=submix");
+        Args playback = parse("version=0.3.1", SOCKET);
+        Args submix = parse("version=0.3.1", SOCKET, "source=submix");
         assertEquals("ERROR android 29", playback.unsupported(29));
         assertEquals("ERROR android 29", submix.unsupported(29));
         assertNull(submix.unsupported(30));

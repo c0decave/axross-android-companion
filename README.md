@@ -7,7 +7,7 @@ do over ADB: **read** SMS, MMS and contacts reliably, **send** SMS, and
 report new messages as they arrive. axross's Messages window talks to it
 through `adb forward` - nothing else can.
 
-**Status: 0.3.0 in preparation** (protocol 2, revision 5; the latest release is 0.2.1). CI builds it, tests it on the JVM and
+**Status: 0.3.1 in preparation** (protocol 2, revision 5; the latest release is 0.3.0). CI builds it, tests it on the JVM and
 runs it in emulators (Android 14 and 8.0); it has not yet run on a real
 phone (see [What is verified](#what-is-verified)).
 
