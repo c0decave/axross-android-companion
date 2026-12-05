@@ -157,8 +157,16 @@ before every push and again on the phone. Details:
   sender name or "self", text cut to 4000, time) are kept in
   `no_backup/chat_copy.bin`, AES-256-GCM under a key generated in the
   Android keystore (alias `axross-chat-copy`, never exported); at most
-  5000 messages, none older than 30 days; written atomically on the
-  copy's own thread, never logged. Conversations are named to the
+  5000 messages, none older than 30 days (pruned whenever the copy is
+  read or served, and the file rewritten, not only when a new message
+  comes: 0.3.1); written atomically on the copy's own thread, never
+  logged. One-time codes are not kept (0.3.1): on Android 15 and later no
+  message of a notification Android marks as sensitive
+  (`Ranking#hasSensitiveContent`); below that, or when the ranking can't
+  be read, no message whose text has a 4-8 digit code (or two groups of
+  3-4 digits) together with a word such as code, OTP, PIN, TAN, password,
+  verification or Bestätigung (`protocol/OneTimeCodes`). It is a
+  heuristic: an unusual code message may still be kept. Conversations are named to the
   computer by an HMAC under a random key kept inside the encrypted file.
   Turning the switch off, the app's "Delete the kept chat messages" and
   `chats.clear` delete the file and the key. `chats.list` needs the

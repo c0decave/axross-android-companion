@@ -1384,8 +1384,13 @@ notifications in Android's MessagingStyle, never group summaries): each
 message's conversation, title, sender name (or none: the phone's user),
 text (cut to 4000) and time. They are kept whether a computer is
 connected or not, de-duplicated (a notification repeats its recent
-messages), at most 5000 and 30 days, encrypted (AES-256-GCM, a key in the
-Android keystore) in the app's no-backup folder, never logged. Turning
+messages), at most 5000 and 30 days (since 0.3.1 also pruned whenever the
+copy is read: `chats.list` never serves an older one), encrypted
+(AES-256-GCM, a key in the Android keystore) in the app's no-backup
+folder, never logged. One-time codes are not kept (0.3.1): on Android 15
+and later no message of a notification Android marks as sensitive, below
+that no message that looks like one (a 4-8 digit code together with a
+word such as code, OTP, PIN or password; docs/SECURITY.md). Turning
 the switch off deletes them and the key; so do the app's button and
 `chats.clear`. It needs notification access, as the mirror does, but not
 the `notifications` switch or a ticked app. Messages from before the

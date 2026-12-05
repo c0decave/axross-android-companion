@@ -76,6 +76,8 @@ public final class ChatStore {
     private final List<Entry> entries = new ArrayList<>();
     private final Set<String> seen = new HashSet<>();
     private long nextId = 1;
+    /** A prune removed entries since {@link #takePruned}: the stored form is behind. */
+    private boolean pruned;
     /** The key conversations are named by for the computer (32 random bytes, hex). */
     private String nameKey;
 
@@ -157,27 +159,60 @@ public final class ChatStore {
         return true;
     }
 
-    /** Drops what is older than {@link #KEEP_MS}, then the oldest beyond {@link #MAX_MESSAGES}. */
-    public synchronized void prune(long now) {
+    /**
+     * Drops what is older than {@link #KEEP_MS}, then the oldest beyond
+     * {@link #MAX_MESSAGES}.
+     *
+     * @return how many went (more than 0: {@link #takePruned} says so until
+     *     the caller saved)
+     */
+    public synchronized int prune(long now) {
+        int removed = 0;
         Iterator<Entry> it = entries.iterator();
         while (it.hasNext()) {
             Entry e = it.next();
             if (e.when < now - KEEP_MS) {
                 it.remove();
                 seen.remove(e.digest());
+                removed++;
             }
         }
         while (entries.size() > MAX_MESSAGES) {
             seen.remove(entries.remove(0).digest());
+            removed++;
         }
+        if (removed > 0) {
+            pruned = true;
+        }
+        return removed;
+    }
+
+    /**
+     * Whether a prune removed entries since the last call (then the stored
+     * form still has them: the caller saves). Cleared by the call.
+     */
+    public synchronized boolean takePruned() {
+        boolean p = pruned;
+        pruned = false;
+        return p;
+    }
+
+    /** How many are kept now (what is too old pruned first: buddy 0.2.0 privacy review I2). */
+    public synchronized int kept(long now) {
+        prune(now);
+        return entries.size();
     }
 
     /**
      * chats.list: newest kept first (by id), those with an id below
      * {@code before} (0: from the newest), at most {@code limit}; next is
-     * the last one's id while older ones remain.
+     * the last one's id while older ones remain. What is older than
+     * {@link #KEEP_MS} at {@code now} is pruned first, so it is never
+     * served even when no new message came since (buddy 0.2.0 privacy
+     * review I2; {@link #takePruned} tells the caller to save).
      */
-    public synchronized Map<String, Object> page(int limit, long before) {
+    public synchronized Map<String, Object> page(int limit, long before, long now) {
+        prune(now);
         List<Object> out = new ArrayList<>();
         Long next = null;
         for (int i = entries.size() - 1; i >= 0; i--) {

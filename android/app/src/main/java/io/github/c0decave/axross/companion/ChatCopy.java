@@ -9,6 +9,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.service.notification.StatusBarNotification;
 import io.github.c0decave.axross.companion.protocol.ChatStore;
+import io.github.c0decave.axross.companion.protocol.OneTimeCodes;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -33,8 +34,17 @@ import javax.crypto.spec.GCMParameterSpec;
  * kept on the phone, encrypted with an AES-256-GCM key held in the Android
  * keystore, in the app's no-backup folder; at most
  * {@link ChatStore#MAX_MESSAGES}, none older than {@link ChatStore#KEEP_DAYS}
- * days. Turning the switch off deletes them, as does the app's "Delete the
- * kept chat messages" and {@code chats.clear}. Nothing of them is logged.
+ * days (pruned whenever they are read or served, not only when a new one
+ * comes). Turning the switch off deletes them, as does the app's "Delete
+ * the kept chat messages" and {@code chats.clear}. Nothing of them is
+ * logged.
+ *
+ * <p>One-time codes are not kept (buddy 0.2.0 privacy review I2): on
+ * Android 15 and later, no message of a notification Android marks as
+ * sensitive ({@code Ranking#hasSensitiveContent}, MessengerListener);
+ * below that (or when Android's ranking can't be read), no message that
+ * looks like one ({@link OneTimeCodes}: a 4-8 digit code next to a word
+ * like code, OTP, PIN or password).
  */
 final class ChatCopy {
     private static final String KEY_ALIAS = "axross-chat-copy";
@@ -149,11 +159,16 @@ final class ChatCopy {
     /**
      * A notification of an SMS app: its messages kept (MessagingStyle only:
      * a chat's notification - not the app's other notifications).
+     * {@code sensitive}: true, Android 15+ marked it as sensitive content
+     * (a one-time code): nothing of it is kept; null, Android said nothing
+     * (below 15, or its ranking unreadable): each message that looks like
+     * a one-time code ({@link OneTimeCodes}) is left out.
      */
-    static void capture(Context c, StatusBarNotification sbn) {
-        if (sbn == null || !wanted(c, sbn.getPackageName())) {
+    static void capture(Context c, StatusBarNotification sbn, Boolean sensitive) {
+        if (sbn == null || Boolean.TRUE.equals(sensitive) || !wanted(c, sbn.getPackageName())) {
             return;
         }
+        final boolean guess = sensitive == null;
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
             return;
@@ -185,6 +200,11 @@ final class ChatCopy {
             }
             Bundle m = (Bundle) messages[i];
             CharSequence text = m.getCharSequence("text");
+            if (guess && OneTimeCodes.looksLikeOne(text)) {
+                // (below Android 15 nothing marks a one-time code: the
+                // heuristic keeps it out)
+                continue;
+            }
             long when = m.getLong("time", 0);
             CharSequence sender = m.getCharSequence("sender");
             if (sender == null && Build.VERSION.SDK_INT >= 28) {
@@ -214,16 +234,27 @@ final class ChatCopy {
                     added = true;
                 }
             }
-            if (added) {
+            boolean pruned = s.takePruned();
+            if (added || pruned) {
                 save(app0, s);
             }
         });
     }
 
-    /** chats.list: a page (read on the store's own thread). */
+    /**
+     * chats.list: a page (read on the store's own thread). What grew too
+     * old is pruned first and the file written without it.
+     */
     static Map<String, Object> page(Context c, int limit, long before) throws Exception {
         final Context app = c.getApplicationContext();
-        return IO.submit(() -> load(app).page(limit, before)).get();
+        return IO.submit(() -> {
+            ChatStore s = load(app);
+            Map<String, Object> page = s.page(limit, before, System.currentTimeMillis());
+            if (s.takePruned()) {
+                save(app, s);
+            }
+            return page;
+        }).get();
     }
 
     /** How many are kept (0 with the switch off). */
@@ -233,7 +264,14 @@ final class ChatCopy {
         }
         final Context app = c.getApplicationContext();
         try {
-            return IO.submit(() -> (long) load(app).size()).get();
+            return IO.submit(() -> {
+                ChatStore s = load(app);
+                long n = s.kept(System.currentTimeMillis());
+                if (s.takePruned()) {
+                    save(app, s);
+                }
+                return n;
+            }).get();
         } catch (Exception e) {
             return 0;
         }
