@@ -160,6 +160,11 @@ public final class MessengerListener extends NotificationListenerService {
      * time codes) in their ranking (buddy 0.2.0 privacy review I2). Null
      * when Android says nothing - below 15, or the ranking can't be read:
      * ChatCopy's heuristic decides then.
+     *
+     * <p>{@code Ranking#hasSensitiveContent} is not in the public SDK the
+     * app compiles against (a flagged/system API), so it is looked up by
+     * reflection on Android 15+ only; where the platform hides or lacks it
+     * the answer is null and the heuristic decides - never "not sensitive".
      */
     private Boolean sensitive(StatusBarNotification sbn) {
         if (Build.VERSION.SDK_INT < 35) {
@@ -171,8 +176,9 @@ public final class MessengerListener extends NotificationListenerService {
             if (map == null || !map.getRanking(sbn.getKey(), r)) {
                 return null;
             }
-            return r.hasSensitiveContent();
-        } catch (RuntimeException e) {
+            Object v = Ranking.class.getMethod("hasSensitiveContent").invoke(r);
+            return v instanceof Boolean ? (Boolean) v : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
     }
