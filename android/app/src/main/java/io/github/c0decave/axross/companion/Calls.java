@@ -1,7 +1,9 @@
 package io.github.c0decave.axross.companion;
 
+import android.Manifest;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.provider.CallLog;
 import android.telephony.SubscriptionInfo;
@@ -69,7 +71,10 @@ final class Calls {
     /** Subscription ids (as the call log's account ids name them) to SIM slots. */
     private Map<String, Integer> slots() {
         Map<String, Integer> m = new HashMap<>();
-        if (!Perms.has(context, "READ_PHONE_STATE")) {
+        // (Perms.has(context, "READ_PHONE_STATE"), spelled out where lint sees
+        // it before getActiveSubscriptionInfoList - its MissingPermission;
+        // the call-log query in list needs none: it catches SecurityException)
+        if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
             return m;
         }
         try {
