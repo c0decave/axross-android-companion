@@ -66,7 +66,7 @@ public class ArgsTest {
         refused("ERROR version 0.4.0", "version=0.2.1", SOCKET);
         refused("ERROR version 0.4.0", "version=", SOCKET);
         // (an unknown argument of a newer computer side: the version says why)
-        refused("ERROR version 0.4.0", "version=0.4.0", SOCKET, "codec=opus");
+        refused("ERROR version 0.4.0", "version=0.5.0", SOCKET, "codec=opus");
         refused("ERROR version 0.4.0");
     }
 
