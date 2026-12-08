@@ -10,7 +10,9 @@
 #   (scripts/ci/build_helper.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
 # - the APK: its contents, its permissions (no network) and the merged
-#   manifest's rules (scripts/ci/check_manifest.py);
+#   manifest's rules (scripts/ci/check_manifest.py); the ADB helpers'
+#   classes in its dex and never called by the app
+#   (scripts/ci/check_helpers_in_apk.py, docs/HELPERS-IN-APK.md);
 # - while android/gradle/verification-metadata.xml is not committed: the file
 #   Gradle would write for this build (tests, debug and release APK, lint),
 #   to android/gradle/ (uploaded as an artifact) and - because artifacts and
@@ -135,6 +137,14 @@ if [ -z "$MERGED" ]; then
     exit 1
 fi
 python3 -I scripts/ci/check_manifest.py "$MERGED"
+# the ADB helpers inside the APK (docs/HELPERS-IN-APK.md): their entry
+# classes in its dex, the app's own code never naming them, no network API
+# in them; a notice with the APK's, its dex's and the jars' sizes
+VERSION=$(sed -n 's/^companion\.version=//p' android/gradle.properties | head -1)
+python3 -I scripts/ci/check_helpers_in_apk.py "$APK" \
+    "${RUNNER_TEMP:-build}/audio/axross-adb-audio-$VERSION.jar" \
+    "${RUNNER_TEMP:-build}/mirror/axross-adb-mirror-$VERSION.jar" \
+    "${RUNNER_TEMP:-build}/display/axross-adb-display-$VERSION.jar"
 
 if [ ! -f "$METADATA" ]; then
     # (the release variant too: the release job resolves it)

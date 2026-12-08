@@ -72,6 +72,11 @@ CLASSPATH=/data/local/tmp/axross-adb-audio-<hex>.jar app_process / io.github.c0d
     version=<v> socket=<name> [source=playback|submix] [keep=1|0] [cleanup=<the jar's path>]
 ```
 
+Since 0.4.0 the buddy may instead run the helper from the installed
+companion APK, which carries the same classes: `CLASSPATH=<the APK>`,
+the APK's SHA-256 checked again in the same command, no `cleanup=`
+([HELPERS-IN-APK.md](HELPERS-IN-APK.md)).
+
 - `version` must equal the helper's own version (`Main.VERSION`, the
   companion's version), else it prints `ERROR version <its version>` and
   exits 2. The version is checked before any other argument.

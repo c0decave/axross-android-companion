@@ -7,7 +7,7 @@ do over ADB: **read** SMS, MMS and contacts reliably, **send** SMS, and
 report new messages as they arrive. axross's Messages window talks to it
 through `adb forward` - nothing else can.
 
-**Status: 0.3.1** (protocol 2, revision 5). CI builds it, tests it on the JVM and
+**Status: 0.4.0** (protocol 2, revision 5). CI builds it, tests it on the JVM and
 runs it in emulators (Android 14 and 8.0); it has not yet run on a real
 phone (see [What is verified](#what-is-verified)).
 
@@ -40,6 +40,14 @@ Beside the app, a release carries **axross-adb-display**
 runs with `app_process` while it mirrors the screen, to turn the phone's
 own display off and on again - also when the computer or the cable goes
 ([docs/ADB-DISPLAY.md](docs/ADB-DISPLAY.md)). It is never installed.
+
+Since 0.4.0 the code of the three ADB helpers (axross-adb-audio,
+axross-adb-mirror, axross-adb-display) is also inside the APK: on a phone
+with the companion installed the buddy runs a helper from the installed
+APK, after checking its digest and signing certificate, and pushes no jar;
+without the companion it pushes the jar as before. The app itself never
+runs them and declares nothing new for them
+([docs/HELPERS-IN-APK.md](docs/HELPERS-IN-APK.md)).
 
 Later: sending MMS (`mms.send` answers `not_implemented`), restoring MMS,
 downloading MMS while the companion is the default SMS app, editing contacts.

@@ -33,6 +33,10 @@
 # ShellStartActivity --es show_optin control opens the app at that switch
 # and leaves it off.
 #
+# The ADB helpers from the installed APK: each one's entry class started
+# with app_process the way axross-android-buddy does (the APK's digest
+# checked in the same command), and not started when the digest is wrong.
+#
 # Afterwards: the app's process (the second one) is still alive, its log
 # has no crash, and its own log lines carry neither the text sent, nor the
 # number, nor a token (privacy).
@@ -310,6 +314,43 @@ else
     result=1
 fi
 timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+
+# The ADB helpers from the installed APK (docs/HELPERS-IN-APK.md): the very
+# command axross-android-buddy runs over `exec:` - the APK's SHA-256 checked
+# in the same shell command, then app_process with the APK as CLASSPATH.
+# Each helper's entry class is given a wrong version: only the helper's own
+# code answers "ERROR version <its version>" (its classes loaded from the
+# APK, CLASSPATH reached it). A wrong digest must not run it at all.
+HELPER_VERSION=$(sed -n 's/^companion\.version=//p' "$HERE/../android/gradle.properties" | head -1)
+APK_PATH=$(timeout 60 adb shell pm path "$PACKAGE" | tr -d '\r' | sed -n 's/^package://p' | grep '/base\.apk$' | head -1)
+APK_SUM=$(timeout 60 adb shell sha256sum -- "$APK_PATH" 2>/dev/null | tr -d '\r' | cut -d' ' -f1)
+helper_cmd() { # class digest
+    printf '[ "$(sha256sum -- %s 2>/dev/null || toybox sha256sum -- %s 2>/dev/null)" = "%s  %s" ] && CLASSPATH=%s exec app_process / %s version=0.0.0 || echo ERROR companion-apk' \
+        "$APK_PATH" "$APK_PATH" "$2" "$APK_PATH" "$APK_PATH" "$1"
+}
+if [ -z "$APK_PATH" ] || [ ${#APK_SUM} -ne 64 ]; then
+    say "FAIL helpers from the APK: no APK path ($APK_PATH) or digest ($APK_SUM)"
+    result=1
+else
+    want="ERROR version $HELPER_VERSION"
+    for entry in audio.Main mirror.Main display.Main; do
+        class="io.github.c0decave.axross.$entry"
+        got=$(timeout 60 adb exec-out "$(helper_cmd "$class" "$APK_SUM")" < /dev/null 2>&1 | tr -d '\r')
+        if printf '%s\n' "$got" | grep -qx "$want"; then
+            say "ok   $entry runs from the installed APK ($want)"
+        else
+            say "FAIL $entry from the installed APK: $(printf '%s' "$got" | head -c 400)"
+            result=1
+        fi
+    done
+    got=$(timeout 60 adb exec-out "$(helper_cmd io.github.c0decave.axross.mirror.Main 0000000000000000000000000000000000000000000000000000000000000000)" < /dev/null 2>&1 | tr -d '\r')
+    if [ "$got" = "ERROR companion-apk" ]; then
+        say "ok   a wrong APK digest: the helper is not run"
+    else
+        say "FAIL a wrong APK digest: $(printf '%s' "$got" | head -c 400)"
+        result=1
+    fi
+fi
 
 if [ "$(app_pid)" != "$PID2" ]; then
     say "FAIL the app's process died or was started again after the restart"

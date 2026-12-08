@@ -53,7 +53,9 @@ android {
         }
         release {
             // (a few small classes and no library: nothing worth shrinking,
-            // and no rules to keep anything by)
+            // and no rules to keep anything by. It must stay off while the
+            // ADB helpers are in the dex: nothing in the app calls them, so
+            // R8 would drop them - docs/HELPERS-IN-APK.md)
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
@@ -68,9 +70,21 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // The licence text, as an asset (licenses/LICENSE in the APK).
     sourceSets {
+        // The licence text, as an asset (licenses/LICENSE in the APK).
         getByName("main").assets.srcDir(layout.buildDirectory.dir("licenses").get().asFile)
+        // The ADB helpers' code - axross-adb-audio, axross-adb-mirror,
+        // axross-adb-display - compiled into the app's dex too
+        // (docs/HELPERS-IN-APK.md): the computer runs it from the installed
+        // APK with app_process as the shell. The app itself never calls it
+        // (scripts/ci/check_helpers_in_apk.py), and it adds no component,
+        // permission or resource: the helpers' own manifests are not
+        // merged. No minify (above): every class stays as it is.
+        getByName("main").java.srcDirs(
+            File(rootProject.projectDir, "audio/src/main/java"),
+            File(rootProject.projectDir, "mirror/src/main/java"),
+            File(rootProject.projectDir, "display/src/main/java"),
+        )
     }
 
     lint {

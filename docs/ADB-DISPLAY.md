@@ -62,6 +62,12 @@ The helper:
 On stdout only these lines; on stderr only short failure lines with an
 exception's class name, never data.
 
+Since 0.4.0 the buddy may instead run the helper from the installed
+companion APK, which carries the same classes: `CLASSPATH=<the APK>`,
+the APK's SHA-256 checked again in the same command, no `cleanup=`;
+the guard is then started from `$CLASSPATH`, the APK
+([HELPERS-IN-APK.md](HELPERS-IN-APK.md)).
+
 ## Lines
 
 One word per line on stdin, one answer line each:

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 - unreleased
+
+### The ADB helpers inside the APK
+
+- The code of the three ADB helpers - axross-adb-audio, axross-adb-mirror
+  and axross-adb-display - is compiled into the companion's APK too
+  (docs/HELPERS-IN-APK.md). axross-android-buddy can then run a helper
+  from the installed APK (`CLASSPATH=<the APK> app_process / ...Main`, as
+  the shell) after checking the APK's SHA-256 and signing certificate, and
+  needs to push no jar to a phone with the companion. The app never runs
+  them itself and declares nothing new: no component, no permission, no
+  export (`scripts/ci/check_helpers_in_apk.py` checks the app's code never
+  names a helper, the helpers name no network API, and their entry classes
+  are in the APK's dex).
+- The jars stay release assets, built twice from clean as before: a phone
+  without the companion (or with an older one) still gets its helper
+  pushed - nothing has to be installed to mirror a phone.
+- The emulator's smoke test runs each helper's `Main` from the installed
+  APK with the buddy's command (the APK's digest checked in the same shell
+  command), and checks that a wrong digest runs nothing.
+- Each helper's version is 0.4.0 (`Main.VERSION`; the buddy passes the
+  version of the APK it checked).
+
 ## 0.3.1 - 2026-12-05
 
 The companion axross-android-buddy 0.2.0 needs: fixes from its four
