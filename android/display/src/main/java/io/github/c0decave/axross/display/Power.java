@@ -1,5 +1,6 @@
 package io.github.c0decave.axross.display;
 
+import android.annotation.SuppressLint;
 import android.os.Build;
 import android.os.IBinder;
 import java.lang.reflect.Method;
@@ -39,7 +40,17 @@ final class Power {
         }
     }
 
-    /** DisplayControl from the system server's classpath (Android 14+), loaded once. */
+    /**
+     * DisplayControl from the system server's classpath (Android 14+), loaded once.
+     *
+     * <p>BlockedPrivateApi (ClassLoaderFactory.createClassLoader,
+     * Runtime.loadLibrary0) is suppressed on purpose: this runs only under
+     * app_process as the shell, where apps' hidden-API checks do not apply
+     * (scrcpy's way, the one that turns the panel off on Android 14+). The
+     * companion app compiles this class into its dex (docs/HELPERS-IN-APK.md)
+     * but never calls it, so the app itself never reaches these APIs.
+     */
+    @SuppressLint("BlockedPrivateApi")
     private static synchronized Class<?> displayControl() throws ReflectiveOperationException {
         if (displayControl != null) {
             return displayControl;

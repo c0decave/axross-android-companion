@@ -3,7 +3,9 @@
 #   bash scripts/ci/verify_release.sh VERSION
 # Signed (apksigner), by the certificate $EXPECTED names when it is set
 # (the repository variable COMPANION_CERT_SHA256), asking for no network
-# permission; copied to release/axross-android-companion-VERSION.apk.
+# permission; copied to release/axross-android-companion-VERSION.apk; its
+# entries the same as an unsigned rebuild's, and the ADB helpers in its dex
+# checked (scripts/ci/check_helpers_in_apk.py).
 set -euo pipefail
 # (what failed, as an annotation: logs may be out of reach)
 trap 'echo "::error title=verify_release.sh::line $LINENO: $BASH_COMMAND (exit $?)"' ERR
@@ -62,3 +64,26 @@ fi
 OUT="release/axross-android-companion-$VERSION.apk"
 cp "$BUILT" "$OUT"
 echo "::notice title=release APK::$(sha256sum "$OUT")"
+# The signed APK is the reproducible build (build.sh, run by ci.yml before
+# this job, builds the unsigned release APK twice from clean and compares
+# the bytes): built here once more without the key, every entry - the
+# helpers' dex too - must be the same; the signature is the only
+# difference. And the helpers in it, checked from its dex
+# (docs/HELPERS-IN-APK.md).
+env -u COMPANION_KEYSTORE_FILE -u COMPANION_KEYSTORE_PASSWORD -u COMPANION_KEY_ALIAS -u COMPANION_KEY_PASSWORD \
+    gradle --no-daemon -p android :app:clean :app:assembleRelease
+UNSIGNED=$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)
+test -n "$UNSIGNED" || { echo "::error::no unsigned rebuild of the release APK"; exit 1; }
+python3 -I - "$OUT" "$UNSIGNED" <<'PY'
+import hashlib, sys, zipfile
+def entries(p):
+    with zipfile.ZipFile(p) as z:
+        return {i.filename: hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()}
+a, b = entries(sys.argv[1]), entries(sys.argv[2])
+diff = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+if diff:
+    print("::error title=release APK::the signed APK's entries are not the reproducible build's: " + ", ".join(diff[:20]))
+    sys.exit(1)
+print(f"::notice title=release APK::its {len(a)} entries are the unsigned rebuild's, byte for byte")
+PY
+python3 -I scripts/ci/check_helpers_in_apk.py "$OUT"

@@ -69,6 +69,27 @@ public class ArgsTest {
         assertNull(Args.cleanupPathOf(new String[] {"cleanup=/data/local/tmp/other.jar"}));
     }
 
+    /** Run from the companion's APK: its digest, checked again before the guard starts. */
+    @Test
+    public void theApksDigest() throws Exception {
+        String h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Args a = Args.parse(new String[] {"version=" + Main.VERSION, "apk_sha256=" + h}, Main.VERSION);
+        assertEquals(h, a.apkSha256);
+        assertNull(a.cleanup);
+        assertNull(Args.parse(new String[] {"version=" + Main.VERSION}, Main.VERSION).apkSha256);
+        refused("ERROR args", "version=" + Main.VERSION, "apk_sha256=" + h.toUpperCase());
+        refused("ERROR args", "version=" + Main.VERSION, "apk_sha256=" + h.substring(1));
+        refused("ERROR args", "version=" + Main.VERSION, "apk_sha256=" + h, "apk_sha256=" + h);
+        java.io.File f = java.io.File.createTempFile("apk", ".bin");
+        try {
+            java.nio.file.Files.write(f.toPath(), "abc".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Args.sha256Of(f));
+        } finally {
+            assertTrue(f.delete());
+        }
+        assertNull(Args.sha256Of(new java.io.File("/nonexistent/axross-apk")));
+    }
+
     @Test
     public void androidEightAndNewer() {
         assertEquals("ERROR android 25", Args.unsupported(25));

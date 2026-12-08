@@ -4,6 +4,7 @@ its two jars are not the same bytes), as annotations - the job log may be
 out of reach:
 
     python3 -I scripts/ci/helper_diff.py TITLE A.apk B.apk A.jar B.jar
+    python3 -I scripts/ci/helper_diff.py TITLE A.apk B.apk    (the companion's APK)
 
 Per archive: every entry with its size, CRC and SHA-256 on both sides, the
 ones that differ marked; in a differing .dex the first differing offset and
@@ -76,6 +77,10 @@ def compare(title, a, b):
 
 
 def main():
+    # (TITLE A B: one pair - the companion's APK, build.sh)
+    if len(sys.argv) == 4:
+        compare(*sys.argv[1:4])
+        return
     title, a_apk, b_apk, a_jar, b_jar = sys.argv[1:6]
     compare(title, a_apk, b_apk)
     compare(title, a_jar, b_jar)

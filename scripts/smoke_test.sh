@@ -324,9 +324,9 @@ timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 HELPER_VERSION=$(sed -n 's/^companion\.version=//p' "$HERE/../android/gradle.properties" | head -1)
 APK_PATH=$(timeout 60 adb shell pm path "$PACKAGE" | tr -d '\r' | sed -n 's/^package://p' | grep '/base\.apk$' | head -1)
 APK_SUM=$(timeout 60 adb shell sha256sum -- "$APK_PATH" 2>/dev/null | tr -d '\r' | cut -d' ' -f1)
-helper_cmd() { # class digest
-    printf '[ "$(sha256sum -- %s 2>/dev/null || toybox sha256sum -- %s 2>/dev/null)" = "%s  %s" ] && CLASSPATH=%s exec app_process / %s version=0.0.0 || echo ERROR companion-apk' \
-        "$APK_PATH" "$APK_PATH" "$2" "$APK_PATH" "$APK_PATH" "$1"
+helper_cmd() { # class digest [arguments]
+    printf '[ "$(sha256sum -- '"'"'%s'"'"' 2>/dev/null || toybox sha256sum -- '"'"'%s'"'"' 2>/dev/null)" = '"'"'%s  %s'"'"' ] && CLASSPATH='"'"'%s'"'"' exec app_process / %s %s || echo ERROR companion-apk' \
+        "$APK_PATH" "$APK_PATH" "$2" "$APK_PATH" "$APK_PATH" "$1" "${3:-version=0.0.0}"
 }
 if [ -z "$APK_PATH" ] || [ ${#APK_SUM} -ne 64 ]; then
     say "FAIL helpers from the APK: no APK path ($APK_PATH) or digest ($APK_SUM)"
@@ -348,6 +348,17 @@ else
         say "ok   a wrong APK digest: the helper is not run"
     else
         say "FAIL a wrong APK digest: $(printf '%s' "$got" | head -c 400)"
+        result=1
+    fi
+    # the screen-off helper checks the APK's digest again itself before it
+    # starts its guard from the APK: a digest that is not the APK's (passed
+    # as apk_sha256=) - it says so and starts nothing
+    WRONG=1111111111111111111111111111111111111111111111111111111111111111
+    got=$(timeout 60 adb exec-out "$(helper_cmd io.github.c0decave.axross.display.Main "$APK_SUM" "version=$HELPER_VERSION apk_sha256=$WRONG")" < /dev/null 2>&1 | tr -d '\r')
+    if printf '%s\n' "$got" | grep -qx "ERROR companion-apk"; then
+        say "ok   display's own check of the APK before its guard"
+    else
+        say "FAIL display's own check of the APK: $(printf '%s' "$got" | head -c 400)"
         result=1
     fi
 fi

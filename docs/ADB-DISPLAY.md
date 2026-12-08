@@ -65,8 +65,10 @@ exception's class name, never data.
 Since 0.4.0 the buddy may instead run the helper from the installed
 companion APK, which carries the same classes: `CLASSPATH=<the APK>`,
 the APK's SHA-256 checked again in the same command, no `cleanup=`;
-the guard is then started from `$CLASSPATH`, the APK
-([HELPERS-IN-APK.md](HELPERS-IN-APK.md)).
+the guard is then started from `$CLASSPATH`, the APK. The buddy adds
+`apk_sha256=<64 lowercase hex>`: the helper hashes the APK again right
+before it starts the guard, and prints `ERROR companion-apk` (and starts
+nothing) when it differs ([HELPERS-IN-APK.md](HELPERS-IN-APK.md)).
 
 ## Lines
 

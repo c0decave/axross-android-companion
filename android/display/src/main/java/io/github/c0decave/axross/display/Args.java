@@ -5,7 +5,12 @@ package io.github.c0decave.axross.display;
  *
  * <pre>
  * version=&lt;v&gt; [cleanup=/data/local/tmp/axross-adb-display-&lt;16 hex&gt;.jar]
+ *     [apk_sha256=&lt;64 hex&gt;]
  * </pre>
+ *
+ * {@code apk_sha256}: run from the companion's APK (docs/HELPERS-IN-APK.md),
+ * the APK's SHA-256 the computer checked - the helper checks it again right
+ * before it starts its guard from the APK.
  *
  * Pure Java (unit-tested on the JVM). Anything else is refused with one
  * {@code ERROR} line - the computer reads it and says why.
@@ -30,15 +35,19 @@ final class Args {
     final String version;
     /** The jar to delete once started (null: none). */
     final String cleanup;
+    /** The companion APK's SHA-256 (64 lowercase hex) to check before the guard starts (null: none). */
+    final String apkSha256;
 
-    private Args(String version, String cleanup) {
+    private Args(String version, String cleanup, String apkSha256) {
         this.version = version;
         this.cleanup = cleanup;
+        this.apkSha256 = apkSha256;
     }
 
     static Args parse(String[] argv, String mine) throws Invalid {
         String version = null;
         String cleanup = null;
+        String apkSha256 = null;
         for (String a : argv) {
             int eq = a.indexOf('=');
             if (eq <= 0) {
@@ -59,6 +68,12 @@ final class Args {
                     }
                     cleanup = v;
                     break;
+                case "apk_sha256":
+                    if (apkSha256 != null || !isSha256(v)) {
+                        throw new Invalid("ERROR args");
+                    }
+                    apkSha256 = v;
+                    break;
                 default:
                     throw new Invalid("ERROR args");
             }
@@ -70,7 +85,40 @@ final class Args {
             // (the computer pushed the jar it pinned: another version is a mix-up)
             throw new Invalid("ERROR version " + mine);
         }
-        return new Args(version, cleanup);
+        return new Args(version, cleanup, apkSha256);
+    }
+
+    /** 64 lowercase hex digits. */
+    static boolean isSha256(String v) {
+        if (v.length() != 64) {
+            return false;
+        }
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A file's SHA-256 as 64 lowercase hex digits (null: it could not be read). */
+    static String sha256Of(java.io.File f) {
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : md.digest()) {
+                sb.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+            }
+            return sb.toString();
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+            return null;
+        }
     }
 
     /** A path the helper may delete: its own jar in /data/local/tmp, nothing else. */

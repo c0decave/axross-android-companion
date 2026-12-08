@@ -6,6 +6,8 @@
 #
 # - the JVM unit tests (the app's and the ADB helpers': axross-adb-audio,
 #   axross-adb-mirror, axross-adb-display) and the debug APK;
+# - the release APK, unsigned, built twice from clean and compared (it
+#   carries the helpers' code: docs/HELPERS-IN-APK.md);
 # - each helper's jar, built twice from clean and compared
 #   (scripts/ci/build_helper.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
@@ -88,6 +90,32 @@ fi
 # the release's SHA256SUMS rules (its version line), no key needed
 python3 -I scripts/ci/test_sign_release.py
 gradle_run tests 1 testDebugUnitTest
+# The release APK, reproducibly (docs/HELPERS-IN-APK.md, "Reproducible"):
+# unsigned (no key in CI), built twice from clean - the two must be the same
+# bytes, the helpers' code in its dex included (as each helper's jar below).
+# Before the debug APK: :app:clean would take that away.
+APK_TWICE="${RUNNER_TEMP:-build}/apk-twice"
+mkdir -p "$APK_TWICE"
+for round in 1 2; do
+    gradle_run "release-apk-$round" 1 :app:clean :app:assembleRelease
+    BUILT=$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)
+    if [ -z "$BUILT" ]; then
+        annotate error "release APK" "round $round built no release APK"
+        exit 1
+    fi
+    cp "$BUILT" "$APK_TWICE/round-$round.apk"
+done
+FIRST=$(sha256sum "$APK_TWICE/round-1.apk" | cut -d' ' -f1)
+SECOND=$(sha256sum "$APK_TWICE/round-2.apk" | cut -d' ' -f1)
+if [ "$FIRST" != "$SECOND" ]; then
+    annotate error "release APK" "not reproducible: $FIRST, then $SECOND"
+    python3 -I scripts/ci/helper_diff.py "axross-android-companion (release, unsigned)" \
+        "$APK_TWICE/round-1.apk" "$APK_TWICE/round-2.apk" || true
+    exit 1
+fi
+RELEASE_UNSIGNED="$APK_TWICE/axross-android-companion-release-unsigned.apk"
+cp "$APK_TWICE/round-1.apk" "$RELEASE_UNSIGNED"
+annotate notice "release APK" "unsigned, built twice from clean, the same bytes: sha256 $FIRST ($(wc -c < "$RELEASE_UNSIGNED") bytes)"
 gradle_run apk 1 assembleDebug
 # the ADB helpers: each one's tests, its jar built twice from clean and
 # compared (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md)
@@ -137,11 +165,12 @@ if [ -z "$MERGED" ]; then
     exit 1
 fi
 python3 -I scripts/ci/check_manifest.py "$MERGED"
-# the ADB helpers inside the APK (docs/HELPERS-IN-APK.md): their entry
-# classes in its dex, the app's own code never naming them, no network API
-# in them; a notice with the APK's, its dex's and the jars' sizes
+# the ADB helpers inside the APKs and jars (docs/HELPERS-IN-APK.md), read
+# from their dex: the entry classes there, no network API and no process
+# start but the two allowed in the helpers, no reference from the app's own
+# classes to them; a notice with the sizes
 VERSION=$(sed -n 's/^companion\.version=//p' android/gradle.properties | head -1)
-python3 -I scripts/ci/check_helpers_in_apk.py "$APK" \
+python3 -I scripts/ci/check_helpers_in_apk.py "$APK" "$RELEASE_UNSIGNED" \
     "${RUNNER_TEMP:-build}/audio/axross-adb-audio-$VERSION.jar" \
     "${RUNNER_TEMP:-build}/mirror/axross-adb-mirror-$VERSION.jar" \
     "${RUNNER_TEMP:-build}/display/axross-adb-display-$VERSION.jar"

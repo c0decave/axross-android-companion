@@ -22,6 +22,21 @@
   command), and checks that a wrong digest runs nothing.
 - Each helper's version is 0.4.0 (`Main.VERSION`; the buddy passes the
   version of the APK it checked).
+- The release APK is reproducible, checked: CI builds it (unsigned) twice
+  from clean and compares the bytes; a release rebuilds it without the key
+  and compares every entry of the signed APK with the rebuild's.
+- The helpers are checked from the compiled dex (`scripts/ci/dexrefs.py`
+  reads each class's bytecode): no network API in a helper (`java.net`,
+  `javax.net`, `java.nio.channels`, `android.net` but the local sockets,
+  also as reflection strings), no process started but by mirror's
+  `AppDisplay` and display's `Main`, no reference from the app's own
+  classes to a helper.
+- axross-adb-display takes `apk_sha256=`: run from the APK, it hashes the
+  APK again right before it starts its guard from it, and says `ERROR
+  companion-apk` when it differs.
+- Lint: the screen-off helper's two hidden-API calls (`BlockedPrivateApi`,
+  `Power.displayControl`) are suppressed with their reason - they run only
+  under app_process as the shell, never in the app.
 
 ## 0.3.1 - 2026-12-05
 

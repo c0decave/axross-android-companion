@@ -67,6 +67,14 @@ public final class Main {
         // the guard first, while the jar is still there to start it from
         Process g = null;
         String jar = args.cleanup != null ? args.cleanup : System.getenv("CLASSPATH");
+        if (args.apkSha256 != null && (jar == null || !args.apkSha256.equals(Args.sha256Of(new File(jar))))) {
+            // (run from the companion's APK: it is no longer the one the
+            // computer checked - the guard is not started from it; the
+            // computer pushes the helper's jar instead)
+            out("ERROR companion-apk");
+            exitNow(1);
+            return;
+        }
         try {
             g = startGuard(jar, way);
         } catch (IOException | RuntimeException e) {
