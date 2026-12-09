@@ -9,7 +9,6 @@ import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaCodec;
-import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.os.Bundle;
@@ -52,15 +51,20 @@ final class ScreenStreamer {
     private HandlerThread thread;
     private Handler handler;
     private VirtualDisplay virtualDisplay;
-    private MediaCodec codec;
+    /** The encoder giving the stream's pictures (its buffers only are taken). */
+    private volatile MediaCodec codec;
     private ImageReader reader;
     private Surface surface;
     private DisplayManager.DisplayListener listener;
     private volatile boolean stopped;
     /** Deltas are dropped until a key frame (after a drop, at the start). */
-    private boolean needKey = true;
-    private byte[] config;
-    private boolean configSent;
+    private volatile boolean needKey = true;
+    private volatile byte[] config;
+    private volatile boolean configSent;
+    /** The key frame asked for again while one is waited for (F2). */
+    private final KeyRequests keyRequests = new KeyRequests();
+    /** The encoder took only the basic settings (the latency ones failed). */
+    private volatile boolean basicsOnly;
     private int width;
     private int height;
     private int rotation;
@@ -132,58 +136,105 @@ final class ScreenStreamer {
             reader.setOnImageAvailableListener(this::onImage, handler);
             return reader.getSurface();
         }
-        codec = MediaCodec.createEncoderByType(MIME);
-        MediaCodec.Callback callback = new MediaCodec.Callback() {
-            @Override
-            public void onInputBufferAvailable(MediaCodec c, int index) {
-                // (input comes through the surface)
-            }
-
-            @Override
-            public void onOutputBufferAvailable(MediaCodec c, int index, MediaCodec.BufferInfo info) {
-                onOutput(c, index, info);
-            }
-
-            @Override
-            public void onError(MediaCodec c, MediaCodec.CodecException e) {
-                L.w("screen encoder error", e);
-                fail();
-            }
-
-            @Override
-            public void onOutputFormatChanged(MediaCodec c, MediaFormat format) {
-            }
-        };
-        codec.setCallback(callback, handler);
-        // (the latency settings - EncoderSettings - and, where this
-        // encoder refuses one of them, once more without them)
-        boolean lowLatency = false;
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            try {
-                lowLatency = codec.getCodecInfo().getCapabilitiesForType(MIME)
-                        .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency);
-            } catch (RuntimeException e) {
-                // (features unknown: none claimed)
-            }
-        }
-        try {
-            codec.configure(EncoderSettings.format(MIME, width, height, EncoderSettings.keys(
-                    android.os.Build.VERSION.SDK_INT, params.bitRate, params.maxFps, lowLatency, true)),
-                    null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        } catch (RuntimeException e) {
-            L.w("low-latency encoder settings refused", e);
-            codec.reset();
-            codec.setCallback(callback, handler);
-            codec.configure(EncoderSettings.format(MIME, width, height, EncoderSettings.keys(
-                    android.os.Build.VERSION.SDK_INT, params.bitRate, params.maxFps, false, false)),
-                    null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        }
-        Surface s = codec.createInputSurface();
-        codec.start();
+        // (the stream's state for a new encoder, before it can give anything
+        // out: its config is never wiped after it came)
         needKey = true;
         configSent = false;
         config = null;
-        return s;
+        int sdk = android.os.Build.VERSION.SDK_INT;
+        try {
+            CodecEncoder e = (CodecEncoder) EncoderBringUp.start(CodecEncoder::new,
+                    EncoderSettings.keys(sdk, params.bitRate, params.maxFps, true),
+                    EncoderSettings.keys(sdk, params.bitRate, params.maxFps, false),
+                    err -> {
+                        basicsOnly = true;
+                        L.w("low-latency encoder settings refused", err);
+                    });
+            return e.surface;
+        } catch (IOException | RuntimeException e) {
+            throw new EncoderStartException(e);
+        }
+    }
+
+    /** The encoder could not be brought up (with or without the latency settings). */
+    static final class EncoderStartException extends IOException {
+        EncoderStartException(Throwable cause) {
+            super("the encoder could not start", cause);
+        }
+    }
+
+    /** A MediaCodec encoder of this stream, as EncoderBringUp brings it up. */
+    private final class CodecEncoder implements EncoderBringUp.Encoder {
+        private final MediaCodec c;
+        Surface surface;
+
+        CodecEncoder() throws IOException {
+            c = MediaCodec.createEncoderByType(MIME);
+            c.setCallback(new MediaCodec.Callback() {
+                @Override
+                public void onInputBufferAvailable(MediaCodec m, int index) {
+                    // (input comes through the surface)
+                }
+
+                @Override
+                public void onOutputBufferAvailable(MediaCodec m, int index, MediaCodec.BufferInfo info) {
+                    onOutput(m, index, info);
+                }
+
+                @Override
+                public void onError(MediaCodec m, MediaCodec.CodecException e) {
+                    L.w("screen encoder error", e);
+                    if (m == codec) {
+                        fail();
+                    }
+                }
+
+                @Override
+                public void onOutputFormatChanged(MediaCodec m, MediaFormat format) {
+                    // (what the encoder took: its latency, when it says it)
+                    String latency = format.containsKey(MediaFormat.KEY_LATENCY)
+                            ? String.valueOf(format.getInteger(MediaFormat.KEY_LATENCY)) : "not said";
+                    L.i("screen encoder " + m.getName() + ": latency " + latency
+                            + (basicsOnly ? " (the latency settings were refused)" : ""));
+                }
+            }, handler);
+        }
+
+        @Override
+        public void configure(java.util.Map<String, Number> keys) {
+            c.configure(EncoderSettings.format(MIME, width, height, keys), null, null,
+                    MediaCodec.CONFIGURE_FLAG_ENCODE);
+        }
+
+        @Override
+        public void createInputSurface() {
+            surface = c.createInputSurface();
+        }
+
+        @Override
+        public void start() {
+            // (the stream's encoder before it starts: onOutput takes only
+            // its buffers)
+            codec = c;
+            c.start();
+        }
+
+        @Override
+        public void release() {
+            if (codec == c) {
+                codec = null;
+            }
+            try {
+                c.stop();
+            } catch (RuntimeException e) {
+                // (not started, or stopped)
+            }
+            c.release();
+            if (surface != null) {
+                surface.release();
+                surface = null;
+            }
+        }
     }
 
     private void releaseSurface() {
@@ -234,25 +285,31 @@ final class ScreenStreamer {
             surface = newSurface();
         } catch (IOException | RuntimeException e) {
             L.w("the stream could not follow the rotation", e);
+            // (the old encoder is released too: no field holds it any more)
+            release(oldCodec, oldReader, old);
             fail();
             return;
         }
         sendFormat();
         virtualDisplay.resize(width, height, densityDpi);
         virtualDisplay.setSurface(surface);
-        if (oldCodec != null) {
+        release(oldCodec, oldReader, old);
+    }
+
+    private static void release(MediaCodec c, ImageReader r, Surface s) {
+        if (c != null) {
             try {
-                oldCodec.stop();
+                c.stop();
             } catch (RuntimeException e) {
                 // (already stopped)
             }
-            oldCodec.release();
+            c.release();
         }
-        if (oldReader != null) {
-            oldReader.close();
+        if (r != null) {
+            r.close();
         }
-        if (old != null) {
-            old.release();
+        if (s != null) {
+            s.release();
         }
     }
 
@@ -277,6 +334,10 @@ final class ScreenStreamer {
             boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
             if (needKey && !key) {
                 dropped++;
+                // (asked again while it is waited for: a request can be lost)
+                if (keyRequests.due(SystemClock.elapsedRealtime())) {
+                    requestKeyFrame();
+                }
                 return;
             }
             if (key && config != null && !configSent) {
@@ -368,6 +429,7 @@ final class ScreenStreamer {
         if (h == null) {
             return;
         }
+        keyRequests.asked(SystemClock.elapsedRealtime());
         h.post(() -> {
             if (codec != null && !stopped) {
                 Bundle b = new Bundle();

@@ -35,6 +35,7 @@ import time
 
 KIND_JSON = 0x01
 KIND_BLOB = 0x02
+KIND_MEDIA = 0x03
 FLAG_LAST = 0x01
 MAX_LENGTH = 16 * 1024 * 1024
 
@@ -80,13 +81,19 @@ def parse_frame(buf):
     (length,) = struct.unpack(">I", bytes(buf[:4]))
     if length < 1 or length > MAX_LENGTH:
         raise ProtocolError(f"frame length {length} out of range")
-    if len(buf) >= 5 and buf[4] not in (KIND_JSON, KIND_BLOB):
+    if len(buf) >= 5 and buf[4] not in (KIND_JSON, KIND_BLOB, KIND_MEDIA):
         raise ProtocolError(f"unknown frame kind {buf[4]}")
     if len(buf) < 4 + length:
         return None, 0
     kind, payload = buf[4], bytes(buf[5:4 + length])
     if kind == KIND_JSON:
         return ("json", json.loads(payload.decode("utf-8"))), 4 + length
+    if kind == KIND_MEDIA:
+        # stream u32, type u8, flags u8, pts_us u64, data (revision 3)
+        if len(payload) < 14:
+            raise ProtocolError("MEDIA frame shorter than its header")
+        stream, mtype, flags, pts = struct.unpack(">IBBQ", payload[:14])
+        return ("media", stream, mtype, flags, pts, payload[14:]), 4 + length
     if len(payload) < 5:
         raise ProtocolError("blob chunk shorter than its header")
     blob_id, flags = struct.unpack(">IB", payload[:5])
@@ -133,6 +140,8 @@ class Connection:
         self.blobs = {}  # complete blobs from the companion, by id
         self._partial = {}
         self.hello_result = None
+        self.media = []  # MEDIA frames: (time, type, flags, pts_us, data)
+        self.order = []  # ("event", name) and ("media", type), as they came
 
     def close(self):
         self.sock.close()
@@ -170,7 +179,14 @@ class Connection:
                 continue
             del self.buf[:used]
             if frame[0] == "json":
+                if "event" in frame[1]:
+                    self.order.append(("event", frame[1]["event"]))
                 return frame[1]
+            if frame[0] == "media":
+                _, _, mtype, flags, pts, data = frame
+                self.media.append((time.monotonic(), mtype, flags, pts, data))
+                self.order.append(("media", mtype))
+                continue
             _, blob_id, last, data = frame
             self._partial.setdefault(blob_id, bytearray()).extend(data)
             if last:
@@ -594,6 +610,266 @@ class Smoke:
         return 1 if self.failures else 0
 
 
+# -- the screen stream (review of 0.4.1's encoder settings) ---------------------------------------
+
+def nal_units(data):
+    """The NAL units of an Annex B access unit."""
+    out, i, n = [], 0, len(data)
+    starts = []
+    while i + 3 <= n:
+        if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 1:
+            starts.append(i + 3)
+            i += 3
+        else:
+            i += 1
+    for k, st in enumerate(starts):
+        end = starts[k + 1] - 3 if k + 1 < len(starts) else n
+        nal = data[st:end]
+        while nal.endswith(b"\x00"):
+            nal = nal[:-1]
+        if nal:
+            out.append(nal)
+    return out
+
+
+def slice_type(nal):
+    """A slice NAL's slice_type (first_mb_in_slice, then slice_type: ue(v) each), or None."""
+    rbsp, zeros = bytearray(), 0
+    for b in nal[1:64]:
+        if zeros >= 2 and b == 3:
+            zeros = 0
+            continue
+        rbsp.append(b)
+        zeros = zeros + 1 if b == 0 else 0
+    bits = "".join(f"{b:08b}" for b in rbsp)
+    pos = 0
+
+    def ue():
+        nonlocal pos
+        lead = 0
+        while pos < len(bits) and bits[pos] == "0":
+            lead += 1
+            pos += 1
+        pos += 1
+        if pos + lead > len(bits):
+            raise ValueError("short slice header")
+        value = (1 << lead) - 1 + (int(bits[pos:pos + lead], 2) if lead else 0)
+        pos += lead
+        return value
+
+    try:
+        ue()
+        return ue()
+    except ValueError:
+        return None
+
+
+def adb(*args, timeout=30):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    return r.stdout.decode("utf-8", "replace")
+
+
+def ui_nodes():
+    """The screen's nodes now (uiautomator dump): dicts of text, class, resource-id, bounds."""
+    import xml.etree.ElementTree as ET
+    adb("shell", "uiautomator", "dump", "/sdcard/axross-smoke-ui.xml", timeout=60)
+    raw = adb("exec-out", "cat", "/sdcard/axross-smoke-ui.xml")
+    try:
+        root = ET.fromstring(raw[raw.find("<"):]) if "<" in raw else None
+    except ET.ParseError:
+        return []
+    return [] if root is None else [n.attrib for n in root.iter("node")]
+
+
+def tap(node):
+    m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not m:
+        return False
+    x1, y1, x2, y2 = map(int, m.groups())
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    return True
+
+
+class ScreenSmoke:
+    """A real screen stream, as the buddy starts it: the screen switch turned on through the
+    app's own screen (show_optin, then a tap), the capture consent (PROJECT_MEDIA allowed,
+    ScreenCaptureActivity, its dialog tapped through where it shows), screen.start on a
+    connection of its own - then what 0.4.1's encoder settings must give."""
+
+    SWITCH_TEXT = "Share the screen with the computer"
+
+    def __init__(self, args):
+        self.args = args
+        self.failures = []
+        self.notes = []
+        self.report = {}
+
+    def check(self, ok, what):
+        print(("ok   " if ok else "FAIL ") + what, flush=True)
+        if not ok:
+            self.failures.append(what)
+        return ok
+
+    def note(self, what):
+        print("note " + what, flush=True)
+        self.notes.append(what)
+
+    def connect(self):
+        c = Connection(port=self.args.port)
+        c.hello(self.args.token)
+        return c
+
+    def switch_on(self, a):
+        if a.call("status").get("optins", {}).get("screen"):
+            return True
+        pkg = self.args.package
+        adb("shell", "am", "start", "-n", f"{pkg}/io.github.c0decave.axross.companion.ShellStartActivity",
+            "--es", "show_optin", "screen")
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            time.sleep(1.5)
+            nodes = [n for n in ui_nodes() if n.get("text") == self.SWITCH_TEXT]
+            if nodes:
+                tap(nodes[0])
+                try:
+                    a.wait_event(lambda e: e.get("event") == "optins.changed"
+                                 and e.get("data", {}).get("screen") is True, timeout=5)
+                    return True
+                except TimeoutError:
+                    pass
+            if a.call("status").get("optins", {}).get("screen"):
+                return True
+        return False
+
+    def consent(self, a):
+        if a.call("screen.prepare").get("consent") == "granted":
+            return True
+        pkg = self.args.package
+        adb("shell", "appops", "set", pkg, "PROJECT_MEDIA", "allow")
+        adb("shell", "am", "start", "-n", f"{pkg}/io.github.c0decave.axross.companion.ScreenCaptureActivity")
+        deadline = time.monotonic() + 40
+        tapped = []
+        while time.monotonic() < deadline:
+            try:
+                ev = a.wait_event(lambda e: e.get("event") == "screen.state", timeout=2)
+            except TimeoutError:
+                ev = None
+            if ev is not None:
+                state = ev.get("data", {}).get("state")
+                self.report["consent"] = {"state": state, "tapped": tapped}
+                return state == "ready"
+            # Android's dialog (API 34 shows one): the whole screen, then start
+            nodes = ui_nodes()
+            by_text = {n.get("text", ""): n for n in nodes}
+            for want in ("A single app", "Entire screen", "Start now", "START NOW", "Start", "START"):
+                if want in by_text and (want != "A single app" or "Entire screen" not in tapped):
+                    tap(by_text[want])
+                    tapped.append(want)
+                    break
+            else:
+                ok = [n for n in nodes if n.get("resource-id") == "android:id/button1"]
+                if ok:
+                    tap(ok[0])
+                    tapped.append("button1")
+        self.report["consent"] = {"state": None, "tapped": tapped}
+        return False
+
+    def run(self):
+        a = self.connect()
+        if not self.check(self.switch_on(a), "the screen switch turned on through the app's screen"):
+            return self.done(a, None)
+        if not self.check(self.consent(a), "the capture consent: screen.state ready"):
+            return self.done(a, None)
+        b = self.connect()
+        t0 = time.monotonic()
+        stream = b.call("screen.start", {"codec": "h264", "max_size": 640, "max_fps": 30,
+                                         "bit_rate": 1_000_000})["stream"]
+        self.check(isinstance(stream, int), "screen.start on a connection of its own")
+        # four seconds of the still home screen
+        end = time.monotonic() + 4.5
+        while time.monotonic() < end:
+            try:
+                obj = b.read_frame(end)
+            except TimeoutError:
+                break
+            if obj is not None and "event" in obj:
+                b.events.append(obj)
+        media = list(b.media)
+        order = list(b.order)
+        first_media = next((i for i, o in enumerate(order) if o[0] == "media"), None)
+        fmt = next((i for i, o in enumerate(order) if o == ("event", "screen.format")), None)
+        self.check(first_media is not None, "MEDIA frames came")
+        if first_media is None:
+            return self.done(a, b)
+        self.check(fmt is not None and fmt < first_media, "screen.format before the first MEDIA frame")
+        _, t1, f1, _, d1 = media[0]
+        kinds1 = {n[0] & 0x1F for n in nal_units(d1)}
+        self.check(t1 == 1 and {7, 8} <= kinds1, f"the first MEDIA frame is the config: SPS and PPS (type {t1}, NAL {sorted(kinds1)})")
+        if len(media) > 1:
+            _, t2, f2, _, d2 = media[1]
+            kinds2 = {n[0] & 0x1F for n in nal_units(d2)}
+            self.check(t2 == 2 and f2 & 1 and 5 in kinds2,
+                       f"then a key frame: KEY set, an IDR slice (type {t2}, flags {f2}, NAL {sorted(kinds2)})")
+        h264 = [m for m in media if m[1] == 2]
+        times = [m[0] for m in h264]
+        window = [t for t in times if t <= times[0] + 4.0] if times else []
+        gaps = [round((y - x) * 1000) for x, y in zip(window, window[1:])]
+        self.report["frames_in_4s"] = len(window)
+        self.report["longest_gap_ms"] = max(gaps) if gaps else None
+        self.check(len(window) >= 25, f"a still screen gives frames: {len(window)} in 4 s (at least 25: the 100 ms repeat)")
+        self.check(bool(gaps) and max(gaps) <= 350, f"no gap over 350 ms (longest {max(gaps) if gaps else None} ms)")
+        types = []
+        for m in h264:
+            for nal in nal_units(m[4]):
+                if nal[0] & 0x1F in (1, 5):
+                    st = slice_type(nal)
+                    if st is not None:
+                        types.append(st)
+                    break
+        self.report["slice_types"] = sorted(set(types))
+        self.check(bool(types) and all(t % 5 != 1 for t in types), f"no B slices (slice types {sorted(set(types))})")
+        # a key frame on request
+        before = len(b.media)
+        b.call("screen.keyframe")
+        asked = time.monotonic()
+        got_key = None
+        while time.monotonic() < asked + 1.5 and got_key is None:
+            try:
+                obj = b.read_frame(asked + 1.5)
+            except TimeoutError:
+                break
+            if obj is not None and "event" in obj:
+                b.events.append(obj)
+            for m in b.media[before:]:
+                if m[1] == 2 and m[2] & 1:
+                    got_key = m[0] - asked
+                    break
+        self.check(got_key is not None, "screen.keyframe gives a key frame within 1.5 s"
+                   + (f" ({got_key * 1000:.0f} ms)" if got_key is not None else ""))
+        b.call("screen.stop")
+        try:
+            ev = a.wait_event(lambda e: e.get("event") == "screen.state"
+                              and e.get("data", {}).get("state") == "stopped", timeout=10)
+            reason = ev.get("data", {}).get("reason")
+        except (TimeoutError, EOFError):
+            reason = None
+        self.check(reason == "client", f"screen.stop: screen.state stopped, reason client ({reason})")
+        self.report["seconds"] = round(time.monotonic() - t0, 1)
+        return self.done(a, b)
+
+    def done(self, a, b):
+        for c in (a, b):
+            if c is not None:
+                c.close()
+        self.report["failures"] = self.failures
+        self.report["notes"] = self.notes
+        if self.args.out:
+            with open(os.path.join(self.args.out, "screen-client.json"), "w") as f:
+                json.dump(self.report, f, indent=2)
+        print(json.dumps(self.report), flush=True)
+        return 1 if self.failures else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=38999, help="the local end of adb forward tcp:<port> localabstract:axross-companion")
@@ -609,6 +885,9 @@ def main():
     s.add_argument("--receive-timeout", type=int, default=60)
     s.add_argument("--inject", default=None, help="a command that makes an SMS arrive; {text} is replaced by its text")
     s.add_argument("--connect-timeout", type=int, default=60, help="seconds to wait for the companion to listen")
+    sc = sub.add_parser("smoke-screen", help="a real screen stream: switch, consent, H.264 frames")
+    sc.add_argument("--package", required=True, help="the companion's package (the debug one in CI)")
+    sc.add_argument("--out", default=None)
     r = sub.add_parser("smoke-restart", help="after smoke and a restart of the service: the send store is kept")
     r.add_argument("--out", required=True, help="the smoke's output directory (its smoke-client.json)")
     r.add_argument("--connect-timeout", type=int, default=60)
@@ -633,6 +912,9 @@ def main():
                     return 1
                 time.sleep(2)
         return Smoke(args).run() if args.command == "smoke" else Smoke(args).restart()
+
+    if args.command == "smoke-screen":
+        return ScreenSmoke(args).run()
 
     conn = Connection(port=args.port)
     try:

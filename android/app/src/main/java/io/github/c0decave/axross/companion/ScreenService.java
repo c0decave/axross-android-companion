@@ -173,6 +173,13 @@ public final class ScreenService extends Service {
         self[0] = st;
         try {
             st.start();
+        } catch (ScreenStreamer.EncoderStartException e) {
+            // (before the virtual display: the consent is not used - the
+            // client may start again without asking the user once more)
+            L.w("the screen stream's encoder could not start", e);
+            st.stop();
+            throw new RequestException(ErrorCode.INTERNAL,
+                    "the encoder could not start (the consent is kept: try again)");
         } catch (Exception e) {
             L.w("the screen stream could not start", e);
             st.stop();

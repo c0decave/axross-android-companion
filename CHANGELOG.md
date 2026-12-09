@@ -4,16 +4,53 @@
 
 ### The screen stream for latency
 
-- The live view's H.264 encoder is configured as the ADB mirror helper's:
-  realtime priority, `KEY_LATENCY` 1, no B frames (Android 10+),
-  `KEY_LOW_LATENCY` where the encoder has the feature (Android 11+), VBR,
-  a still screen's picture repeated after 100 ms (was 250 ms), a safety
-  key frame every 10 s (was 2 s; key frames still come on request). The
-  buddy measured up to ~770 ms from a tap to its picture with the earlier
-  settings: an encoder that keeps a few pictures before it gives one out
-  held the one a tap changed until repeats pushed it through. An encoder
-  that refuses the latency keys is configured once more without them.
-  The settings are `EncoderSettings` (unit-tested without a phone).
+The buddy measured up to ~770 ms from a tap to its picture. What changes
+in the live view's H.264 encoder, exactly (`EncoderSettings`):
+
+- `KEY_LATENCY` 1 (API 26+): the encoder is asked to hold at most one
+  picture before it gives one out. It is a request - an encoder without the
+  feature ignores it; the app's log now says the latency the encoder's
+  output format reports ("screen encoder <name>: latency ...").
+- `KEY_PRIORITY` 0: realtime.
+- A still screen repeats its picture after 100 ms (was 250 ms): an encoder
+  that keeps pictures lets the one a tap changed out sooner.
+- A safety key frame every 10 s (was 2 s; a big key frame every 2 s was a
+  latency spike of its own). Key frames come on request as before - and
+  while the stream waits for one (at its start, after a drop) the encoder
+  is now asked again every 500 ms, so a lost request no longer freezes the
+  picture until the next safety key frame.
+
+No low-latency key (`KEY_LOW_LATENCY` is for decoders only), no B-frame
+key (`KEY_MAX_B_FRAMES` 0 changes nothing: it is the default, and Codec2
+sends nothing for it), no intra refresh (the stream drops to the next key
+frame, which intra refresh would not give).
+
+### The encoder's start
+
+- The whole bring-up - the encoder made, configured, its input surface,
+  started - is tried with the latency settings and, where any step fails
+  (a realtime priority is refused at `start()`, not at `configure()`), once
+  more with a fresh encoder without them (`EncoderBringUp`). A failed
+  attempt's encoder and surface are released.
+- An encoder that cannot start at all no longer uses up the user's
+  capture consent: it fails before the virtual display is made, so the
+  client may start the stream again without asking the user once more.
+- The encoder's config (SPS/PPS) is no longer wiped when the encoder gives
+  it out at once on start (the stream's state is reset before `start()`).
+- A rotation whose new encoder cannot start releases the old encoder too.
+
+### Tests
+
+- Unit tests: the settings (exactly the keys above), the bring-up's retry
+  with a fake encoder (a failure at configure, the surface or start: one
+  retry with a fresh encoder without the latency keys, the failed one
+  released; both failing: nothing left), the key frame asked again.
+- The emulator's smoke test streams the screen for real on both Android
+  levels: the screen switch turned on through the app's screen, the
+  capture consent, `screen.start` (H.264, 640 px): the config and a key
+  frame first, at least 25 pictures in 4 s of a still screen with no gap
+  over 350 ms, no B slices, a key frame within 1.5 s of `screen.keyframe`,
+  `screen.stop` said "client"; the encoder's reported latency is noted.
 
 ## 0.4.0 - 2026-12-09
 

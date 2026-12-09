@@ -7,16 +7,23 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The screen stream's H.264 encoder settings, as the ADB mirror helper's
- * (axross-adb-mirror's VideoEncoder): built for latency, not for the
- * smallest stream. Realtime priority, KEY_LATENCY 1, no B frames,
- * KEY_LOW_LATENCY where the encoder has the feature, VBR; a key frame on
- * request and every 10 s as a safety net; a still screen repeats its
- * picture after 100 ms. The buddy's "input to picture" showed up to
- * ~770 ms with the earlier settings (no latency keys, a repeat after
- * 250 ms): an encoder that holds a few pictures before it gives the
- * first out holds the one picture a tap changed until the repeats push
- * it through.
+ * The screen stream's H.264 encoder settings. What changed for latency
+ * (0.4.1; the buddy's "input to picture" was up to ~770 ms):
+ * <ul>
+ * <li>{@code KEY_LATENCY} 1 (API 26+): the encoder is asked to hold at most
+ * one picture before it gives one out - a request: an encoder without the
+ * feature ignores it (its output format says what it took, logged);
+ * <li>{@code KEY_PRIORITY} 0 (API 23+): realtime;
+ * <li>a still screen repeats its picture after 100 ms (was 250 ms): an
+ * encoder that keeps pictures lets the one a tap changed out sooner;
+ * <li>a safety key frame every 10 s (was 2 s): key frames come on request
+ * (asked again every 500 ms while one is waited for: {@link KeyRequests}),
+ * and a big one every 2 s was a latency spike of its own.
+ * </ul>
+ * No low-latency key ({@code KEY_LOW_LATENCY} is for decoders only) and no
+ * B-frame key ({@code KEY_MAX_B_FRAMES} 0 is the default and changes
+ * nothing on Codec2); no intra refresh either - the stream drops to the
+ * next key frame, which intra refresh would not give.
  *
  * <p>Pure Java (the keys' names and values only): the unit tests check
  * them without a phone; {@link ScreenStreamer} puts them into a
@@ -31,18 +38,18 @@ final class EncoderSettings {
 
     /**
      * The keys and values, in order ({@code Integer}, {@code Long} or
-     * {@code Float}). {@code optional}: with the latency keys (a configure
-     * that refuses them is tried once more without them).
+     * {@code Float}). {@code optional}: with the latency keys (a bring-up
+     * that fails with them is tried once more without them:
+     * {@link EncoderBringUp}).
      */
-    static Map<String, Number> keys(int sdk, int bitRate, int maxFps, boolean lowLatencyFeature,
-            boolean optional) {
+    static Map<String, Number> keys(int sdk, int bitRate, int maxFps, boolean optional) {
         Map<String, Number> k = new LinkedHashMap<>();
         k.put(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         k.put(MediaFormat.KEY_BIT_RATE, bitRate);
         k.put(MediaFormat.KEY_FRAME_RATE, maxFps);
         k.put(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_S);
         // (a still screen still gives frames: the client is never left
-        // waiting, and an encoder that holds pictures lets them go)
+        // waiting. A Long: ACodec reads it as int64, an Integer is ignored)
         k.put(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_AFTER_US);
         if (sdk >= 29) {
             k.put(MediaFormat.KEY_MAX_FPS_TO_ENCODER, (float) maxFps);
@@ -50,16 +57,10 @@ final class EncoderSettings {
         if (!optional) {
             return Collections.unmodifiableMap(k);
         }
-        k.put(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
-        // (0: realtime)
+        // (0: realtime; API 23)
         k.put(MediaFormat.KEY_PRIORITY, 0);
+        // (API 26, this app's minSdk)
         k.put(MediaFormat.KEY_LATENCY, 1);
-        if (sdk >= 29) {
-            k.put(MediaFormat.KEY_MAX_B_FRAMES, 0);
-        }
-        if (sdk >= 30 && lowLatencyFeature) {
-            k.put(MediaFormat.KEY_LOW_LATENCY, 1);
-        }
         return Collections.unmodifiableMap(k);
     }
 

@@ -39,6 +39,9 @@
 # the screen-off helper's own check of the APK, refusing a wrong digest and
 # taking the right one.
 #
+# A real screen stream with the encoder's settings (scripts/ci/companion_client.py
+# smoke-screen): frames, the config first, the 100 ms repeat, no B slices.
+#
 # Afterwards: the app's process (the second one) is still alive, its log
 # has no crash, and its own log lines carry neither the text sent, nor the
 # number, nor a token (privacy).
@@ -374,6 +377,31 @@ else
         result=1
     fi
 fi
+
+# A real screen stream (the 0.4.1 encoder settings' review): the screen
+# switch turned on through the app's own screen (show_optin screen, then a
+# tap on it), the capture consent (PROJECT_MEDIA allowed for the app,
+# ScreenCaptureActivity, Android's dialog tapped through where one shows),
+# screen.start on a connection of its own (H.264, 640 px, 30 fps): the
+# config and a key frame first, at least 25 pictures in 4 s of a still
+# screen with no gap over 350 ms (the 100 ms repeat), no B slices, a key
+# frame within 1.5 s of screen.keyframe, screen.stop said "client".
+timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+timeout 240 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN3" smoke-screen \
+    --package "$PACKAGE" --out "$OUT" 2>&1 | tee -a "$OUT/client.log"
+rc=${PIPESTATUS[0]}
+if [ "$rc" -eq 0 ]; then
+    say "ok   the screen stream: H.264 frames with the new encoder settings"
+else
+    say "FAIL the screen stream (exit $rc): $(grep '^FAIL' "$OUT/client.log" | tail -3 | tr '\n' ' ')"
+    result=1
+fi
+[ -f "$OUT/screen-client.json" ] && annotate notice "screen stream (API $SDK)" "$OUT/screen-client.json"
+# what the encoder took (its output format's latency): said, never failed on
+ENC=$(app_log | grep -e "screen encoder" -e "low-latency encoder settings refused" | tail -3)
+say "the encoder: ${ENC:-said nothing}"
+annotate notice "screen encoder (API $SDK)" "${ENC:-the encoder said nothing}"
+timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 
 if [ "$(app_pid)" != "$PID2" ]; then
     say "FAIL the app's process died or was started again after the restart"
