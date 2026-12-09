@@ -35,7 +35,9 @@
 #
 # The ADB helpers from the installed APK: each one's entry class started
 # with app_process the way axross-android-buddy does (the APK's digest
-# checked in the same command), and not started when the digest is wrong.
+# checked in the same command), and not started when the digest is wrong;
+# the screen-off helper's own check of the APK, refusing a wrong digest and
+# taking the right one.
 #
 # Afterwards: the app's process (the second one) is still alive, its log
 # has no crash, and its own log lines carry neither the text sent, nor the
@@ -359,6 +361,16 @@ else
         say "ok   display's own check of the APK before its guard"
     else
         say "FAIL display's own check of the APK: $(printf '%s' "$got" | head -c 400)"
+        result=1
+    fi
+    # and the APK's right digest is taken: the helper hashes the APK itself
+    # (as the shell), starts its guard from it and says READY; `quit` ends
+    # it (the display was never turned off)
+    got=$(printf 'quit\n' | timeout 30 adb exec-out "$(helper_cmd io.github.c0decave.axross.display.Main "$APK_SUM" "version=$HELPER_VERSION apk_sha256=$APK_SUM")" 2>&1 | tr -d '\r')
+    if printf '%s\n' "$got" | grep -q "^READY 1 "; then
+        say "ok   display takes the APK's right digest: $(printf '%s\n' "$got" | grep "^READY" | head -1)"
+    else
+        say "FAIL display with the APK's right digest: $(printf '%s' "$got" | head -c 400)"
         result=1
     fi
 fi

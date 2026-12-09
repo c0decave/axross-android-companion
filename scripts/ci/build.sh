@@ -89,22 +89,46 @@ fi
 
 # the release's SHA256SUMS rules (its version line), no key needed
 python3 -I scripts/ci/test_sign_release.py
+# the helpers' dex check against crafted dex files (what d8 never writes)
+python3 -I scripts/ci/test_dexrefs.py
 gradle_run tests 1 testDebugUnitTest
-# The release APK, reproducibly (docs/HELPERS-IN-APK.md, "Reproducible"):
-# unsigned (no key in CI), built twice from clean - the two must be the same
-# bytes, the helpers' code in its dex included (as each helper's jar below).
-# Before the debug APK: :app:clean would take that away.
+# The release APK, deterministically (docs/HELPERS-IN-APK.md,
+# "Reproducible"): unsigned (no key in CI), built twice from clean - the
+# second time from a copy of the sources at another path, with another
+# time zone, locale and umask - and the two must be the same bytes, the
+# helpers' code in its dex included (as each helper's jar below). Both on
+# this runner: what it proves is said in the doc. Before the debug APK:
+# :app:clean would take that away.
 APK_TWICE="${RUNNER_TEMP:-build}/apk-twice"
 mkdir -p "$APK_TWICE"
-for round in 1 2; do
-    gradle_run "release-apk-$round" 1 :app:clean :app:assembleRelease
-    BUILT=$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)
-    if [ -z "$BUILT" ]; then
-        annotate error "release APK" "round $round built no release APK"
-        exit 1
-    fi
-    cp "$BUILT" "$APK_TWICE/round-$round.apk"
-done
+gradle_run "release-apk-1" 1 :app:clean :app:assembleRelease
+BUILT=$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)
+if [ -z "$BUILT" ]; then
+    annotate error "release APK" "round 1 built no release APK"
+    exit 1
+fi
+cp "$BUILT" "$APK_TWICE/round-1.apk"
+ELSEWHERE="${RUNNER_TEMP:-build}/elsewhere/a-path-of-another-length/axross-android-companion"
+rm -rf "$ELSEWHERE"
+mkdir -p "$ELSEWHERE"
+tar -C "$ROOT" --exclude=./.git --exclude='./android/*/build' --exclude=./android/build \
+    --exclude=./android/.gradle -cf - . | tar -C "$ELSEWHERE" -xf -
+set +e
+(
+    cd "$ELSEWHERE" && umask 077 &&
+        TZ=Pacific/Kiritimati LC_ALL=C.UTF-8 LANG=C.UTF-8 \
+            gradle --no-daemon -p android :app:assembleRelease
+) 2>&1 | tee "${RUNNER_TEMP:-build}/gradle-release-apk-2.log"
+status=${PIPESTATUS[0]}
+set -e
+if [ "$status" -ne 0 ]; then
+    annotate error "release APK" "the second build (another path, time zone, locale, umask) failed: $(tail -c 3000 "${RUNNER_TEMP:-build}/gradle-release-apk-2.log")"
+    exit 1
+fi
+BUILT=$(find "$ELSEWHERE/android/app/build/outputs/apk/release" -name '*.apk' -print -quit)
+test -n "$BUILT" || { annotate error "release APK" "the second build made no APK"; exit 1; }
+cp "$BUILT" "$APK_TWICE/round-2.apk"
+rm -rf "${RUNNER_TEMP:-build}/elsewhere"
 FIRST=$(sha256sum "$APK_TWICE/round-1.apk" | cut -d' ' -f1)
 SECOND=$(sha256sum "$APK_TWICE/round-2.apk" | cut -d' ' -f1)
 if [ "$FIRST" != "$SECOND" ]; then
@@ -115,7 +139,7 @@ if [ "$FIRST" != "$SECOND" ]; then
 fi
 RELEASE_UNSIGNED="$APK_TWICE/axross-android-companion-release-unsigned.apk"
 cp "$APK_TWICE/round-1.apk" "$RELEASE_UNSIGNED"
-annotate notice "release APK" "unsigned, built twice from clean, the same bytes: sha256 $FIRST ($(wc -c < "$RELEASE_UNSIGNED") bytes)"
+annotate notice "release APK" "unsigned, built twice (the second at another path, time zone, locale and umask), the same bytes: sha256 $FIRST ($(wc -c < "$RELEASE_UNSIGNED") bytes); its dex: $(python3 -I -c 'import hashlib,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(" ".join(f"{n} {hashlib.sha256(z.read(n)).hexdigest()}" for n in sorted(z.namelist()) if n.endswith(".dex")))' "$RELEASE_UNSIGNED")"
 gradle_run apk 1 assembleDebug
 # the ADB helpers: each one's tests, its jar built twice from clean and
 # compared (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md)

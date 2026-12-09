@@ -34,30 +34,64 @@ which matters for privacy. The jars therefore stay release assets.
   helper's entry class is missing from the APK's dex.
 - **Same behaviour.** The helper code is the same code as in the jars: no
   network (abstract local sockets and stdio only), the peer-uid check, the
-  argument checks. `scripts/ci/check_helpers_in_apk.py` checks this from
-  the compiled dex of the APKs and jars, not from names in the sources
-  (`scripts/ci/dexrefs.py` reads what each class's bytecode refers to): no
-  helper class refers to `java.net`, `javax.net`, `java.nio.channels` or
-  `android.net` beyond the local sockets - as a type, a member or a string
-  for reflection; only mirror's `AppDisplay` (`am start`) and display's
-  `Main` (its guard) start a process; and no class of the app's own refers
-  to a helper's type or names a helper package. Run from the APK the buddy passes no `cleanup=`: there is
+  argument checks.
+- **The dex check.** `scripts/ci/check_helpers_in_apk.py` reads the
+  compiled dex of the APKs and the jars (`scripts/ci/dexrefs.py`: what each
+  class's and each method's bytecode refers to - not names in the
+  sources), and fails the build when a helper class:
+  - refers to a network API - `java.net`, `javax.net`, `java.nio.channels`,
+    `android.net` beyond the local sockets, the platform's HTTP stacks,
+    `android.webkit`, `DownloadManager`, a media source set by URL - or
+    names one in a string (reflection, a URL);
+  - starts a process (`ProcessBuilder`, `Runtime.exec`, `Os.exec*`) anywhere
+    but in the two methods that start their one command each: mirror's
+    `AppDisplay.launch` (`am start`) and display's `Main.startGuard`;
+  - loads code: `System`/`Runtime` `load*`, the `dalvik.system` class
+    loaders and `DexFile`, a native method, or names them in a string - but
+    display's `Power.displayControl`, which reaches the system server's
+    `DisplayControl` through the system's own class path and library
+    (`android_servers`), as scrcpy does;
+  - uses invoke-polymorphic, invoke-custom, method handles or method types
+    (none of the helpers' sources does; what they reach is not a plain
+    reference).
+
+  It also fails when a class of the app's own refers to a helper or names
+  a helper package, when a class is defined twice (ART loads the first;
+  the dex files are read in ART's order), when a dex entry is named twice,
+  and when an instruction is one no dex may hold or cannot be read.
+  `scripts/ci/test_dexrefs.py` checks all of this against crafted dex
+  files. **It is not a sandbox:** it guards against accidents and casual
+  tampering. A computed class name for `Class.forName` - the helpers reach
+  hidden platform APIs by reflection, on purpose - cannot be seen by any
+  static check. Review and the deterministic build are the real control.
+- **No cleanup.** Run from the APK the buddy passes no `cleanup=`: there is
   no jar to delete, and the helpers only ever delete their own
   `/data/local/tmp/axross-adb-<name>-<16 hex>.jar` anyway. axross-adb-display
   starts its guard from `$CLASSPATH`, which is then the APK.
 - **One version.** `companion.version` is the app's and every helper's
   `Main.VERSION`; the buddy passes the version of the APK it checked.
-- **Reproducible.** The jars are built twice from clean and compared, as
-  before. The APK now carries code that runs as the shell, so it is
-  checked too: CI (`scripts/ci/build.sh`) builds the release APK, unsigned,
-  twice from clean and fails unless the two are the same bytes; at a
-  release, `scripts/ci/verify_release.sh` rebuilds it without the key and
-  fails unless every entry of the signed APK - its `classes*.dex` included -
-  is the same as the rebuild's (the signature is the only difference).
+- **Deterministic, not yet independently reproduced.** The jars are built
+  twice from clean and compared, as before. The APK now carries code that
+  runs as the shell, so CI (`scripts/ci/build.sh`) builds the release APK,
+  unsigned, twice - the second time from a copy of the sources at another
+  path, with another time zone, locale and umask - and fails unless the two
+  are the same bytes; a notice gives its `classes*.dex` digests. That
+  proves the build deterministic on the CI runner (no time stamps, no
+  order or path in the output). It does not prove that someone else gets
+  the same bytes from the tag on another machine: a toolchain step that is
+  wrong the same way each time would pass. Gradle's dependencies are
+  verified by checksum (`android/gradle/verification-metadata.xml`). At a
+  release, `scripts/ci/verify_release.sh` rebuilds the APK without the key
+  and fails unless every entry of the signed APK - its `classes*.dex`
+  included - is the rebuild's: signing adds nothing but the signature
+  (v1 signing, which would add entries, is off). A rebuild on a second,
+  different runner image is the next step (it needs a workflow change).
 - **The smoke test** (`scripts/smoke_test.sh`, API 34 and 26) starts each
   helper's `Main` from the installed APK with the buddy's exact command and
-  a wrong version (only the helper's code answers `ERROR version <v>`), and
-  checks that a wrong APK digest runs nothing.
+  a wrong version (only the helper's code answers `ERROR version <v>`),
+  checks that a wrong APK digest runs nothing, and that the screen-off
+  helper's own check refuses a wrong `apk_sha256=` and takes the right one
+  (`READY 1`).
 
 ## The buddy side
 
