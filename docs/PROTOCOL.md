@@ -1205,8 +1205,10 @@ flags bit 0 = KEY: decodes on its own (an H.264 sync frame; every JPEG)
 
 - H.264 comes from MediaCodec (`video/avc`); a config frame is sent before
   the first key frame and again before the key frame after any drop.
-  `pts_us` is the encoder's presentation time in microseconds. A still
-  screen repeats its last picture at least four times a second.
+  `pts_us` is the encoder's presentation time in microseconds. After a
+  change the picture is repeated every 100 ms - Android repeats it up to
+  about ten times, then a still screen sends nothing until it changes
+  (`screen.stats` still comes every two seconds).
 - JPEG pictures come from an ImageReader at most `max_fps` a second, only
   when the screen changed.
 - **Backpressure, never delay.** At most 6 MEDIA frames (8 MiB) wait for a

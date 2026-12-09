@@ -12,8 +12,12 @@ in the live view's H.264 encoder, exactly (`EncoderSettings`):
   feature ignores it; the app's log now says the latency the encoder's
   output format reports ("screen encoder <name>: latency ...").
 - `KEY_PRIORITY` 0: realtime.
-- A still screen repeats its picture after 100 ms (was 250 ms): an encoder
-  that keeps pictures lets the one a tap changed out sooner.
+- After a change the picture is repeated after 100 ms (was 250 ms): an
+  encoder that keeps pictures lets the one a tap changed out sooner.
+  Android's input surface repeats it up to about ten times; then a still
+  screen sends nothing until it changes (the smoke test saw this on both
+  emulators; docs/PROTOCOL.md said "at least four times a second" and no
+  longer does).
 - A safety key frame every 10 s (was 2 s; a big key frame every 2 s was a
   latency spike of its own). Key frames come on request as before - and
   while the stream waits for one (at its start, after a drop) the encoder
@@ -48,9 +52,10 @@ frame, which intra refresh would not give).
 - The emulator's smoke test streams the screen for real on both Android
   levels: the screen switch turned on through the app's screen, the
   capture consent, `screen.start` (H.264, 640 px): the config and a key
-  frame first, at least 25 pictures in 4 s of a still screen with no gap
-  over 350 ms, no B slices, a key frame within 1.5 s of `screen.keyframe`,
-  `screen.stop` said "client"; the encoder's reported latency is noted.
+  frame first, the picture repeated every 100 ms (at least 8 repeats in
+  1.2 s, no gap over 350 ms), no B slices, a key frame within 1.5 s of
+  `screen.keyframe` and a change of the screen, `screen.stop` said
+  "client"; the encoder's reported latency is noted.
 
 ## 0.4.0 - 2026-12-09
 

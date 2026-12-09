@@ -383,9 +383,11 @@ fi
 # tap on it), the capture consent (PROJECT_MEDIA allowed for the app,
 # ScreenCaptureActivity, Android's dialog tapped through where one shows),
 # screen.start on a connection of its own (H.264, 640 px, 30 fps): the
-# config and a key frame first, at least 25 pictures in 4 s of a still
-# screen with no gap over 350 ms (the 100 ms repeat), no B slices, a key
-# frame within 1.5 s of screen.keyframe, screen.stop said "client".
+# config and a key frame first, the picture repeated every 100 ms (at
+# least 8 repeats in 1.2 s, no gap over 350 ms; Android repeats a picture
+# about ten times, then a still screen sends nothing), no B slices, a key
+# frame within 1.5 s of screen.keyframe and a change of the screen,
+# screen.stop said "client".
 timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 timeout 240 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN3" smoke-screen \
     --package "$PACKAGE" --out "$OUT" 2>&1 | tee -a "$OUT/client.log"

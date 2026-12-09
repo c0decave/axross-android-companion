@@ -14,8 +14,10 @@ import java.util.Map;
  * one picture before it gives one out - a request: an encoder without the
  * feature ignores it (its output format says what it took, logged);
  * <li>{@code KEY_PRIORITY} 0 (API 23+): realtime;
- * <li>a still screen repeats its picture after 100 ms (was 250 ms): an
- * encoder that keeps pictures lets the one a tap changed out sooner;
+ * <li>after a change the picture is repeated after 100 ms (was 250 ms):
+ * an encoder that keeps pictures lets the one a tap changed out sooner
+ * (Android's input surface repeats it up to about ten times; then a still
+ * screen sends nothing);
  * <li>a safety key frame every 10 s (was 2 s): key frames come on request
  * (asked again every 500 ms while one is waited for: {@link KeyRequests}),
  * and a big one every 2 s was a latency spike of its own.
@@ -48,8 +50,8 @@ final class EncoderSettings {
         k.put(MediaFormat.KEY_BIT_RATE, bitRate);
         k.put(MediaFormat.KEY_FRAME_RATE, maxFps);
         k.put(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_S);
-        // (a still screen still gives frames: the client is never left
-        // waiting. A Long: ACodec reads it as int64, an Integer is ignored)
+        // (a changed picture repeated: an encoder that holds pictures lets
+        // it out. A Long: ACodec reads it as int64, an Integer is ignored)
         k.put(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_AFTER_US);
         if (sdk >= 29) {
             k.put(MediaFormat.KEY_MAX_FPS_TO_ENCODER, (float) maxFps);

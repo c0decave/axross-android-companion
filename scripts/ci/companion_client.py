@@ -823,12 +823,17 @@ class ScreenSmoke:
                        f"then a key frame: KEY set, an IDR slice (type {t2}, flags {f2}, NAL {sorted(kinds2)})")
         h264 = [m for m in media if m[1] == 2]
         times = [m[0] for m in h264]
-        window = [t for t in times if t <= times[0] + 4.0] if times else []
-        gaps = [round((y - x) * 1000) for x, y in zip(window, window[1:])]
-        self.report["frames_in_4s"] = len(window)
-        self.report["longest_gap_ms"] = max(gaps) if gaps else None
-        self.check(len(window) >= 25, f"a still screen gives frames: {len(window)} in 4 s (at least 25: the 100 ms repeat)")
-        self.check(bool(gaps) and max(gaps) <= 350, f"no gap over 350 ms (longest {max(gaps) if gaps else None} ms)")
+        self.report["frame_times_ms"] = [round((t - times[0]) * 1000) for t in times][:80]
+        self.report["frames_in_4s"] = len([t for t in times if t <= times[0] + 4.0])
+        # after a picture changed, Android's input surface repeats it every
+        # 100 ms (REPEAT_PREVIOUS_FRAME_AFTER) - up to ten times, then a still
+        # screen sends nothing (GraphicBufferSource's kRepeatLastFrameCount): the
+        # first 1.2 s after the first picture are its repeats (250 ms: ~5)
+        early = [t for t in times if t <= times[0] + 1.2]
+        gaps = [round((y - x) * 1000) for x, y in zip(early, early[1:])]
+        self.report["repeats_in_1200ms"] = len(early) - 1
+        self.check(len(early) >= 9, f"the picture repeated every 100 ms: {len(early) - 1} repeats in 1.2 s (at least 8)")
+        self.check(bool(gaps) and max(gaps) <= 350, f"no gap over 350 ms while it repeats (longest {max(gaps) if gaps else None} ms)")
         types = []
         for m in h264:
             for nal in nal_units(m[4]):
@@ -839,9 +844,11 @@ class ScreenSmoke:
                     break
         self.report["slice_types"] = sorted(set(types))
         self.check(bool(types) and all(t % 5 != 1 for t in types), f"no B slices (slice types {sorted(set(types))})")
-        # a key frame on request
+        # a key frame on request - with the next picture: the screen made
+        # to change (a still screen gives the encoder nothing to encode)
         before = len(b.media)
         b.call("screen.keyframe")
+        adb("shell", "am", "start", "-a", "android.settings.SETTINGS")
         asked = time.monotonic()
         read_until(asked + 1.5)
         got_key = next((m[0] - asked for m in b.media[before:] if m[1] == 2 and m[2] & 1), None)
