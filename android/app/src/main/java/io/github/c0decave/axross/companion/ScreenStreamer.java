@@ -132,18 +132,8 @@ final class ScreenStreamer {
             reader.setOnImageAvailableListener(this::onImage, handler);
             return reader.getSurface();
         }
-        MediaFormat f = MediaFormat.createVideoFormat(MIME, width, height);
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, params.bitRate);
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, params.maxFps);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        // (a still screen still gives frames: the client is never left waiting)
-        f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L);
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, params.maxFps);
-        }
         codec = MediaCodec.createEncoderByType(MIME);
-        codec.setCallback(new MediaCodec.Callback() {
+        MediaCodec.Callback callback = new MediaCodec.Callback() {
             @Override
             public void onInputBufferAvailable(MediaCodec c, int index) {
                 // (input comes through the surface)
@@ -163,8 +153,31 @@ final class ScreenStreamer {
             @Override
             public void onOutputFormatChanged(MediaCodec c, MediaFormat format) {
             }
-        }, handler);
-        codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        };
+        codec.setCallback(callback, handler);
+        // (the latency settings - EncoderSettings - and, where this
+        // encoder refuses one of them, once more without them)
+        boolean lowLatency = false;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                lowLatency = codec.getCodecInfo().getCapabilitiesForType(MIME)
+                        .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency);
+            } catch (RuntimeException e) {
+                // (features unknown: none claimed)
+            }
+        }
+        try {
+            codec.configure(EncoderSettings.format(MIME, width, height, EncoderSettings.keys(
+                    android.os.Build.VERSION.SDK_INT, params.bitRate, params.maxFps, lowLatency, true)),
+                    null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        } catch (RuntimeException e) {
+            L.w("low-latency encoder settings refused", e);
+            codec.reset();
+            codec.setCallback(callback, handler);
+            codec.configure(EncoderSettings.format(MIME, width, height, EncoderSettings.keys(
+                    android.os.Build.VERSION.SDK_INT, params.bitRate, params.maxFps, false, false)),
+                    null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        }
         Surface s = codec.createInputSurface();
         codec.start();
         needKey = true;

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### The screen stream for latency
+
+- The live view's H.264 encoder is configured as the ADB mirror helper's:
+  realtime priority, `KEY_LATENCY` 1, no B frames (Android 10+),
+  `KEY_LOW_LATENCY` where the encoder has the feature (Android 11+), VBR,
+  a still screen's picture repeated after 100 ms (was 250 ms), a safety
+  key frame every 10 s (was 2 s; key frames still come on request). The
+  buddy measured up to ~770 ms from a tap to its picture with the earlier
+  settings: an encoder that keeps a few pictures before it gives one out
+  held the one a tap changed until repeats pushed it through. An encoder
+  that refuses the latency keys is configured once more without them.
+  The settings are `EncoderSettings` (unit-tested without a phone).
+
 ## 0.4.0 - 2026-12-09
 
 ### The ADB helpers inside the APK
