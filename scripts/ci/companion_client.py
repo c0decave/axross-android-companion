@@ -728,7 +728,11 @@ class ScreenSmoke:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             time.sleep(1.5)
-            nodes = [n for n in ui_nodes() if n.get("text") == self.SWITCH_TEXT]
+            # (Android 8 gives a switch's text with its state: "<label> OFF")
+            all_nodes = ui_nodes()
+            nodes = [n for n in all_nodes if n.get("text", "").startswith(self.SWITCH_TEXT)]
+            if not nodes:
+                self.report["switch_texts"] = [n.get("text") for n in all_nodes if n.get("text")][:40]
             if nodes:
                 tap(nodes[0])
                 try:
@@ -785,15 +789,22 @@ class ScreenSmoke:
         stream = b.call("screen.start", {"codec": "h264", "max_size": 640, "max_fps": 30,
                                          "bit_rate": 1_000_000})["stream"]
         self.check(isinstance(stream, int), "screen.start on a connection of its own")
-        # four seconds of the still home screen
-        end = time.monotonic() + 4.5
-        while time.monotonic() < end:
-            try:
-                obj = b.read_frame(end)
-            except TimeoutError:
-                break
-            if obj is not None and "event" in obj:
-                b.events.append(obj)
+        # four seconds of the still home screen, from its first picture on
+        # (an encoder may take a moment to give the first one)
+        def read_until(deadline):
+            while time.monotonic() < deadline:
+                try:
+                    obj = b.read_frame(deadline)
+                except TimeoutError:
+                    return
+                if obj is not None and "event" in obj:
+                    b.events.append(obj)
+
+        read_until(time.monotonic() + 3)
+        first = next((m[0] for m in b.media if m[1] == 2), None)
+        if first is not None:
+            read_until(first + 4.3)
+        self.report["first_picture_ms"] = round((first - t0) * 1000) if first is not None else None
         media = list(b.media)
         order = list(b.order)
         first_media = next((i for i, o in enumerate(order) if o[0] == "media"), None)
@@ -832,18 +843,8 @@ class ScreenSmoke:
         before = len(b.media)
         b.call("screen.keyframe")
         asked = time.monotonic()
-        got_key = None
-        while time.monotonic() < asked + 1.5 and got_key is None:
-            try:
-                obj = b.read_frame(asked + 1.5)
-            except TimeoutError:
-                break
-            if obj is not None and "event" in obj:
-                b.events.append(obj)
-            for m in b.media[before:]:
-                if m[1] == 2 and m[2] & 1:
-                    got_key = m[0] - asked
-                    break
+        read_until(asked + 1.5)
+        got_key = next((m[0] - asked for m in b.media[before:] if m[1] == 2 and m[2] & 1), None)
         self.check(got_key is not None, "screen.keyframe gives a key frame within 1.5 s"
                    + (f" ({got_key * 1000:.0f} ms)" if got_key is not None else ""))
         b.call("screen.stop")
