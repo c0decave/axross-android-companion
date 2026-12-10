@@ -972,7 +972,7 @@ any app may start, takes no token and no `--ez listen` any more (0.1.1's
 `--ez listen true --es token` there is gone); its button starts the service
 without a token.
 
-Which permissions need the phone's user (see docs/README-full.md, "Permissions"):
+Which permissions need the phone's user (see docs/INSTALL.md, "Permissions"):
 all six can be granted by `pm grant` when the app was installed by ADB;
 some vendor systems (e.g. MIUI's "USB debugging (security settings)")
 refuse `pm grant`, and then the user grants them in the app. Becoming the

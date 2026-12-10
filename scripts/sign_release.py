@@ -11,7 +11,7 @@ security/release-keys.txt pins (and the buddy and axross pin the same).
 CI builds a release as a draft (.github/workflows/release.yml) and never
 sees that key. The maintainer signs the draft's ``SHA256SUMS`` here. The
 private key never goes to CI, into a repository or into a package
-(docs/README-full.md, "Releasing"). (The same tool and scheme as axross-android-buddy's
+(docs/RELEASING.md, "Releasing"). (The same tool and scheme as axross-android-buddy's
 scripts/sign_release.py, taken from axross-amp's.) This key is not the APK
 signing key (the keystore in the release environment's secrets): that one
 signs the APK for Android, this one the release's file list for the
@@ -154,7 +154,7 @@ def sign(sums: bytes, key, trusted: list[bytes]) -> bytes:
     raw = public_raw(key)
     if raw not in trusted:
         sys.exit("this key's public half is not pinned in security/release-keys.txt: "
-                 f"{base64.b64encode(raw).decode()} (docs/README-full.md, 'Releasing')")
+                 f"{base64.b64encode(raw).decode()} (docs/RELEASING.md, 'Releasing')")
     check_sums(sums)
     signature = key.sign(sums)
     public_type.from_public_bytes(raw).verify(signature, sums)
@@ -214,7 +214,7 @@ def release(tag: str, key, trusted: list[bytes], repo: str, publish: bool,
     raw = public_raw(key)
     if raw not in trusted:
         sys.exit("this key's public half is not pinned in security/release-keys.txt: "
-                 f"{base64.b64encode(raw).decode()} (docs/README-full.md, 'Releasing')")
+                 f"{base64.b64encode(raw).decode()} (docs/RELEASING.md, 'Releasing')")
     with tempfile.TemporaryDirectory(prefix="companion-sign-") as tmp:
         folder = Path(tmp)
         gh("release", "download", tag, "--repo", repo, "--pattern", SUMS, "--dir", tmp)

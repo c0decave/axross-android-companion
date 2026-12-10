@@ -50,7 +50,7 @@ python3 -I scripts/ci/companion_client.py --port 38999 --token $TOKEN call threa
 
 - The phone shows "axross is connected" while a client is attached; the service stops five minutes after the last one left.
 - Check the signature too: `python3 scripts/sign_release.py verify SHA256SUMS` (needs `cryptography`).
-- Where `pm grant` or the service start is refused, see [Install and connect](docs/README-full.md#install-and-connect).
+- Where `pm grant` or the service start is refused, see [docs/INSTALL.md](docs/INSTALL.md#when-a-grant-or-the-start-is-refused).
 
 ## Safety and privacy
 
@@ -60,7 +60,7 @@ python3 -I scripts/ci/companion_client.py --port 38999 --token $TOKEN call threa
 
 ## More
 
-- [Extended README](docs/README-full.md): features, permissions, security, ADB helpers, building, signing, releasing, CI.
+- [Extended README](docs/README-full.md): an overview of features, permissions, security, ADB helpers, building, signing, releasing and CI, with links to the topic files.
 - [Protocol](docs/PROTOCOL.md) (schema and fixtures in [protocol/](protocol/)), [security](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md).
 
 Licence: Apache-2.0 ([LICENSE](LICENSE)), as axross. Support and bugs:
