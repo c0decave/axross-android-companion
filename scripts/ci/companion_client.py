@@ -802,6 +802,15 @@ class ScreenSmoke:
 
         read_until(time.monotonic() + 3)
         first = next((m[0] for m in b.media if m[1] == 2), None)
+        if first is None:
+            # (no picture yet: the display may have had nothing to compose -
+            # a change of the screen gives the first one; said as a note)
+            self.note("no picture within 3 s of screen.start: the screen made to change")
+            adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            adb("shell", "am", "start", "-a", "android.settings.SETTINGS")
+            adb("shell", "input", "keyevent", "KEYCODE_HOME")
+            read_until(time.monotonic() + 4)
+            first = next((m[0] for m in b.media if m[1] == 2), None)
         if first is not None:
             read_until(first + 4.3)
         self.report["first_picture_ms"] = round((first - t0) * 1000) if first is not None else None

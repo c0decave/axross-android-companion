@@ -388,6 +388,12 @@ fi
 # about ten times, then a still screen sends nothing), no B slices, a key
 # frame within 1.5 s of screen.keyframe and a change of the screen,
 # screen.stop said "client".
+# (the display awake: a screen that went off gives the capture nothing -
+# run 48435705273 on API 34 saw no picture at all)
+say "display before the stream: $(adb shell dumpsys power 2>/dev/null | tr -d '\r' | grep -m1 -o 'mWakefulness=[A-Za-z]*')"
+timeout 30 adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+timeout 30 adb shell svc power stayon true >/dev/null 2>&1 || true
+timeout 30 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 timeout 240 python3 -I "$HERE/ci/companion_client.py" --port "$PORT" --token "$TOKEN3" smoke-screen \
     --package "$PACKAGE" --out "$OUT" 2>&1 | tee -a "$OUT/client.log"
