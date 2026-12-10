@@ -14,7 +14,7 @@ val appVersionCode: Int = appVersion.substringBefore('-').split('.')
     .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 // The release key, from the environment only (the release workflow sets it
-// from the repository's secrets; see README, "Signing"). Without it a release
+// from the repository's secrets; see docs/README-full.md, "Signing"). Without it a release
 // build is left unsigned rather than signed with some other key.
 val keystorePath: String? = System.getenv("COMPANION_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
 
