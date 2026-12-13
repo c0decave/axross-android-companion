@@ -62,7 +62,10 @@ python3 scripts/sign_release.py self-test                                  # nee
 ```
 
 1. **Version**: set `companion.version` in `android/gradle.properties`, give
-   `CHANGELOG.md` its dated `## X.Y.Z (date)` section (not "unreleased"), tag
+   `CHANGELOG.md` its dated `## X.Y.Z (date)` section (not "unreleased"),
+   write the store's short changelog
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500
+   characters at most; `scripts/check_pins.py` checks it is there), tag
    `vX.Y.Z` and push the tag.
 2. **CI draft**: `release.yml` runs the whole CI, then:
    - builds, signs and verifies the APK (and that it asks for no network permission);

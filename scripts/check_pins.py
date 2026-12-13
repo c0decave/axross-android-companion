@@ -14,7 +14,10 @@
   what is in the APK is this repository's code;
 - android/gradle/wrapper/gradle-wrapper.properties (read by F-Droid's
   build server) names the Gradle CI uses (.github/actions/android-toolchain),
-  with its SHA-256.
+  with its SHA-256;
+- the store texts F-Droid reads (fastlane/metadata/android/<locale>/) are
+  within F-Droid's limits, and the version in android/gradle.properties has
+  its changelogs/<versionCode>.txt.
 
 Exits 1 with one line per finding.
 """
@@ -81,11 +84,37 @@ def wrapper(problems):
         problems.append("android/gradle/wrapper/gradle-wrapper.properties: no distributionSha256Sum")
 
 
+LIMITS = {"title.txt": 50, "short_description.txt": 80, "full_description.txt": 4000}
+
+
+def store(problems):
+    props = (ROOT / "android/gradle.properties").read_text(encoding="utf-8")
+    version = re.search(r"^companion\.version=(\d+)\.(\d+)\.(\d+)", props, re.M)
+    code = int(version.group(1)) * 10000 + int(version.group(2)) * 100 + int(version.group(3))
+    locales = sorted((ROOT / "fastlane/metadata/android").iterdir())
+    if not locales:
+        problems.append("fastlane/metadata/android: no locale")
+    for locale in locales:
+        for name, limit in LIMITS.items():
+            path = locale / name
+            if not path.is_file():
+                problems.append(f"{path.relative_to(ROOT)}: missing")
+            elif len(path.read_text(encoding="utf-8").strip()) > limit:
+                problems.append(f"{path.relative_to(ROOT)}: over {limit} characters")
+        changelogs = locale / "changelogs"
+        for path in sorted(changelogs.glob("*.txt")):
+            if len(path.read_text(encoding="utf-8").strip()) > 500:
+                problems.append(f"{path.relative_to(ROOT)}: over 500 characters")
+        if locale.name == "en-US" and not (changelogs / f"{code}.txt").is_file():
+            problems.append(f"{changelogs.relative_to(ROOT)}/{code}.txt: missing (companion.version's versionCode)")
+
+
 def main():
     problems = []
     workflows(problems)
     gradle(problems)
     wrapper(problems)
+    store(problems)
     for problem in problems:
         print(problem)
     if problems:
