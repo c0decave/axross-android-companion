@@ -62,6 +62,7 @@ python3 -I scripts/ci/companion_client.py --port 38999 --token $TOKEN call threa
 
 - [Extended README](docs/README-full.md): an overview of features, permissions, security, ADB helpers, building, signing, releasing and CI, with links to the topic files.
 - [Protocol](docs/PROTOCOL.md) (schema and fixtures in [protocol/](protocol/)), [security](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md).
+- [Packaging](PACKAGING.md): building from source, F-Droid, reproducible builds.
 
-Licence: Apache-2.0 ([LICENSE](LICENSE)), as axross. Support and bugs:
+Licence: Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)), as axross. Support and bugs:
 [GitHub issues](https://github.com/c0decave/axross-android-companion/issues).
