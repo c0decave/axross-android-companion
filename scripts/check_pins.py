@@ -16,8 +16,9 @@
   build server) names the Gradle CI uses (.github/actions/android-toolchain),
   with its SHA-256;
 - the store texts F-Droid reads (fastlane/metadata/android/<locale>/) are
-  within F-Droid's limits, and the version in android/gradle.properties has
-  its changelogs/<versionCode>.txt.
+  within F-Droid's limits, android/gradle.properties' companion.versionCode
+  is companion.version's, and that version has its
+  changelogs/<versionCode>.txt.
 
 Exits 1 with one line per finding.
 """
@@ -91,6 +92,9 @@ def store(problems):
     props = (ROOT / "android/gradle.properties").read_text(encoding="utf-8")
     version = re.search(r"^companion\.version=(\d+)\.(\d+)\.(\d+)", props, re.M)
     code = int(version.group(1)) * 10000 + int(version.group(2)) * 100 + int(version.group(3))
+    declared = re.search(r"^companion\.versionCode=(\d+)$", props, re.M)
+    if not declared or int(declared.group(1)) != code:
+        problems.append(f"android/gradle.properties: companion.versionCode is not {code} (companion.version's)")
     locales = sorted((ROOT / "fastlane/metadata/android").iterdir())
     if not locales:
         problems.append("fastlane/metadata/android: no locale")

@@ -61,7 +61,8 @@ python3 scripts/sign_release.py pubkey --key PATH/companion-release-key   # the 
 python3 scripts/sign_release.py self-test                                  # needs `cryptography`
 ```
 
-1. **Version**: set `companion.version` in `android/gradle.properties`, give
+1. **Version**: set `companion.version` and `companion.versionCode` in
+   `android/gradle.properties`, give
    `CHANGELOG.md` its dated `## X.Y.Z (date)` section (not "unreleased"),
    write the store's short changelog
    `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500

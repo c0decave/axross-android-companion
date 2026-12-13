@@ -54,8 +54,10 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
   that the current version has its changelog.
 - **No screenshots yet** (`images/phoneScreenshots/`): proposal below.
 - **Versions**: `companion.version` in `android/gradle.properties`;
-  `versionCode` = major * 10000 + minor * 100 + patch (0.4.1 is 401). Tags
-  are `vX.Y.Z`.
+  `versionCode` = major * 10000 + minor * 100 + patch (0.4.1 is 401),
+  written out as `companion.versionCode` beside it for F-Droid's
+  `checkupdates` (the build and `scripts/check_pins.py` fail when the two
+  disagree). Tags are `vX.Y.Z`.
 - **Recipe draft** (fdroiddata `metadata/io.github.c0decave.axross.companion.yml`):
 
   ```yaml
@@ -69,12 +71,10 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
 
   AutoUpdateMode: Version
   UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-  UpdateCheckData: android/gradle.properties|companion\.version=(\d+)\.(\d+)\.(\d+)|android/gradle.properties|companion\.version=([0-9.]+)
+  UpdateCheckData: android/gradle.properties|companion\.versionCode=(\d+)|.|companion\.version=([0-9.]+)
   ```
 
-  The `UpdateCheckData` versionCode line needs a check with
-  `fdroid checkupdates` (the code is computed from the version, see the
-  proposal).
+  (Not yet run through `fdroid checkupdates`.)
 
 ## Reproducible builds
 
@@ -101,7 +101,4 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
 
 - Phone screenshots for `images/phoneScreenshots/` from the emulator smoke
   test (`adb exec-out screencap -p`), as axross-amp-android does.
-- An explicit `companion.versionCode=` line in `android/gradle.properties`
-  (checked against the version by the build, as axross-amp-android does),
-  so F-Droid's `checkupdates` reads the code directly.
 - A German store text (`de-DE/`) once the app has German strings.

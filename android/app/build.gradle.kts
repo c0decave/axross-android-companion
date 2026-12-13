@@ -12,6 +12,13 @@ val appVersion: String = providers.gradleProperty("companion.version").get()
 val appVersionCode: Int = appVersion.substringBefore('-').split('.')
     .map { it.toInt() }
     .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+    .also { computed ->
+        val declared = providers.gradleProperty("companion.versionCode").get().toInt()
+        check(declared == computed) {
+            "android/gradle.properties says companion.versionCode=$declared, but " +
+                "companion.version $appVersion is $computed: change both together"
+        }
+    }
 
 // The release key, from the environment only (the release workflow sets it
 // from the repository's secrets; see docs/RELEASING.md, "Signing"). Without it a release
