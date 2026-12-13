@@ -1,0 +1,9 @@
+axross-android-companion
+Copyright 2026 Marco Lux
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The APK contains only this repository's code: no third-party library.
+The build uses the Android Gradle Plugin (Apache-2.0); the unit tests use
+JUnit 4 (EPL-1.0) and Hamcrest (BSD-3-Clause), which are not part of the
+APK.

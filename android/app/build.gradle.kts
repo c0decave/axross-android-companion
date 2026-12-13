@@ -71,7 +71,8 @@ android {
     }
 
     sourceSets {
-        // The licence text, as an asset (licenses/LICENSE in the APK).
+        // The licence text and the notice, as assets (licenses/LICENSE and
+        // licenses/NOTICE in the APK).
         getByName("main").assets.srcDir(layout.buildDirectory.dir("licenses").get().asFile)
         // The ADB helpers' code - axross-adb-audio, axross-adb-mirror,
         // axross-adb-display - compiled into the app's dex too
@@ -110,7 +111,7 @@ tasks.withType<Test>().configureEach {
 }
 
 val licenseAssets = tasks.register<Copy>("licenseAssets") {
-    from(File(repoDir, "LICENSE"))
+    from(File(repoDir, "LICENSE"), File(repoDir, "NOTICE"))
     into(layout.buildDirectory.dir("licenses/licenses"))
 }
 

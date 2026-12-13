@@ -201,5 +201,6 @@ The full list and the CI runs: [BUILDING.md](BUILDING.md#what-is-verified).
 
 ## Licence
 
-Apache-2.0 ([LICENSE](../LICENSE)), as axross. The APK carries the licence
-text (`assets/licenses/LICENSE`).
+Apache-2.0 ([LICENSE](../LICENSE), the verbatim licence text), as axross;
+the copyright line is in [NOTICE](../NOTICE). The APK carries both
+(`assets/licenses/LICENSE`, `assets/licenses/NOTICE`).
