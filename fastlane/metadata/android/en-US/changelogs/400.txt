@@ -1,0 +1,2 @@
+* The three ADB helpers (audio, screen mirror, screen off) are inside the APK: axross-android-buddy runs them from the installed app after checking its signature, so no jar has to be pushed. The app itself never runs them and asks for no new permission.
+* The release APK is built twice and compared byte for byte.

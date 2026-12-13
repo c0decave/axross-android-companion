@@ -1,0 +1,3 @@
+* Screen stream: lower latency (the encoder holds at most one picture, realtime priority, a changed picture repeated after 100 ms, a key frame every 10 s).
+* An encoder that cannot start is retried once without the latency settings, and no longer uses up the capture consent.
+* A lost key frame request no longer freezes the picture.

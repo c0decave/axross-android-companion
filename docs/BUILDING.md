@@ -28,8 +28,11 @@ python3 -I scripts/ci/check_manifest.py  # permissions and exported components
 bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   # in an emulator
 ```
 
-- **No Gradle wrapper** in the repository: `gradle wrapper --gradle-version
-  8.14.6` inside `android/` makes one (CI installs that Gradle itself).
+- **No Gradle wrapper jar or scripts** in the repository: `gradle wrapper
+  --gradle-version 8.14.6` inside `android/` makes them (CI installs that
+  Gradle itself). `android/gradle/wrapper/gradle-wrapper.properties` names
+  the version and its SHA-256 for F-Droid's build server
+  (`scripts/check_pins.py` checks it matches CI's).
 
 ## CI
 

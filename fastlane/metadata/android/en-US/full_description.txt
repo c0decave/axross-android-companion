@@ -1,0 +1,22 @@
+axross companion is a small helper app for the desktop tools axross and axross-android-buddy. It does what Android does not let a computer do over ADB alone: read SMS, MMS and contacts reliably, send SMS, and report new messages as they arrive. On its own the app does nothing; the computer installs and starts it over USB debugging.
+
+What it gives the computer:
+
+* Messages: SMS, MMS, contacts, the call log and the SIMs, read over ADB.
+* Sending SMS: 1 to 10 recipients, a chosen SIM, long messages in parts, delivery reports.
+* Never sent twice: every send is stored before it goes out, also across restarts.
+* New messages at once, even when another app is the default SMS app.
+* Backup and restore: a streamed export of everything; SMS restore only after you agree on the phone.
+* Screen, input and clipboard for the computer: each behind its own switch, off by default.
+* Messenger help: mirrored notifications, quick reply (opt-in).
+
+Privacy and safety:
+
+* No network at all: the app has no INTERNET permission. Nothing leaves the phone but through the ADB connection you allowed.
+* Only ADB can talk to it: a local socket for the ADB shell only, and a token handshake on both ends.
+* No message text, number or name is logged.
+* Small and auditable: Java only, no library in the APK, no tracking, no ads.
+
+The switches are your consent, not a wall: a computer you allowed over ADB can do a lot anyway. Connect only computers you trust.
+
+Source code, protocol and documentation: https://github.com/c0decave/axross-android-companion

@@ -11,7 +11,10 @@
   ranges, no SNAPSHOT, no repository besides Google's Maven, Maven Central
   and the Gradle plugin portal;
 - the app has no library dependency (only `testImplementation` of JUnit):
-  what is in the APK is this repository's code.
+  what is in the APK is this repository's code;
+- android/gradle/wrapper/gradle-wrapper.properties (read by F-Droid's
+  build server) names the Gradle CI uses (.github/actions/android-toolchain),
+  with its SHA-256.
 
 Exits 1 with one line per finding.
 """
@@ -67,10 +70,22 @@ def gradle(problems):
                     problems.append(f"{where}: repository {repo}")
 
 
+def wrapper(problems):
+    action = (ROOT / ".github/actions/android-toolchain/action.yml").read_text(encoding="utf-8")
+    ci = re.search(r'gradle-version:.*?default:\s*"([^"]+)"', action, re.S)
+    props = (ROOT / "android/gradle/wrapper/gradle-wrapper.properties").read_text(encoding="utf-8")
+    url = re.search(r"^distributionUrl=.*/gradle-([0-9.]+)-bin\.zip$", props, re.M)
+    if not ci or not url or url.group(1) != ci.group(1):
+        problems.append("android/gradle/wrapper/gradle-wrapper.properties: not the Gradle of .github/actions/android-toolchain")
+    if not re.search(r"^distributionSha256Sum=[0-9a-f]{64}$", props, re.M):
+        problems.append("android/gradle/wrapper/gradle-wrapper.properties: no distributionSha256Sum")
+
+
 def main():
     problems = []
     workflows(problems)
     gradle(problems)
+    wrapper(problems)
     for problem in problems:
         print(problem)
     if problems:

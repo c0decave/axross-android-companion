@@ -1,0 +1,1 @@
+Your SMS, contacts and call log on your computer over ADB - no network at all
