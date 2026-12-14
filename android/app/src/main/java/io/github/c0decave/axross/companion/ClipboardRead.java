@@ -5,6 +5,7 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.net.Uri;
+import io.github.c0decave.axross.companion.protocol.ClipSource;
 import io.github.c0decave.axross.companion.protocol.ErrorCode;
 import io.github.c0decave.axross.companion.protocol.Messenger;
 import io.github.c0decave.axross.companion.protocol.RequestException;
@@ -148,16 +149,9 @@ final class ClipboardRead {
                 || x.getBoolean("isSensitive", false);
     }
 
-    /** The authorities a clip's URI is never opened from (private data, the companion's own). */
+    /** The authorities a clip's URI is never opened from ({@link ClipSource}: private data, the companion's own). */
     static boolean refused(Uri uri) {
-        String a = uri.getAuthority();
-        if (a == null) {
-            return true;
-        }
-        return a.startsWith("io.github.c0decave.axross.companion")
-                || a.equals("sms") || a.equals("mms") || a.equals("mms-sms")
-                || a.equals("com.android.contacts") || a.equals("contacts")
-                || a.equals("call_log") || a.startsWith("telephony");
+        return ClipSource.refused(uri.getAuthority());
     }
 
     private static Clip read(Context c, ClipData data) {

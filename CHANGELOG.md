@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Fixes of the review of 2026-12-14.
+
+- **"Turn off" in "The computer read the clipboard" turns the switch off.**
+  The notification's button named the switch `clipboard_read`, which the
+  receiver behind it did not take: the tap did nothing and the computer
+  could go on reading the clipboard. The receiver now takes every switch
+  (`protocol/OptOut`, it only ever turns one off) and the notice goes with
+  the switch.
+- `clipboard.get`: a clip's URI is not opened from the phone's messages,
+  contacts or call log also when its authority carries a user (`0@sms`) or
+  other case (`protocol/ClipSource`). Such a clip could only ever have
+  reached the computer that may read those anyway.
+
 ## 0.4.1 - 2026-12-09
 
 ### The screen stream for latency
