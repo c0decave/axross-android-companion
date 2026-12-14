@@ -181,8 +181,9 @@ Jobs, the smoke test step by step: [BUILDING.md](BUILDING.md#ci).
   restarts, lint, the manifest, dependency checksums (JVM).
 - **Emulators**: install, grants, handshake, reading, sending once, incoming
   SMS, export, a clean log.
-- **Not yet**: real phones, MMS, the default-SMS-app flow, dual SIM, Android
-  15+'s dataSync time limit.
+- **Android 16's emulator**: the listening service held past Android 15+'s
+  time limit for dataSync services (it is a specialUse service there).
+- **Not yet**: real phones, MMS, the default-SMS-app flow, dual SIM.
 
 The full list and the CI runs: [BUILDING.md](BUILDING.md#what-is-verified).
 

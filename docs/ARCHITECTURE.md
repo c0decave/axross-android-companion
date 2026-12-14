@@ -70,14 +70,23 @@ Android classes only read and write the phone's data.
 
 ## Decisions
 
-**Foreground service type dataSync.** connectedDevice would describe a
-computer on USB best, but on Android 14+ it requires one of Bluetooth,
-USB device/accessory, network-state or NFC/UWB permissions, none of which
-an ADB link gives (and the app wants no network permission). dataSync has no
-prerequisite; Android 15+ limits it to six hours a day, after which
-`onTimeout` closes the sessions (`session.closing`, reason `fgs_timeout`)
-and the service stops. `specialUse` would have no limit; it can replace
-dataSync if the limit hurts.
+**Foreground service type: specialUse (Android 14+), dataSync (10-13).**
+connectedDevice would describe a computer on USB best, but on Android 14+
+it requires one of Bluetooth, USB device/accessory, network-state or
+NFC/UWB permissions, none of which an ADB link gives (and the app wants no
+network permission). dataSync has no prerequisite, and was the type up to
+0.4.1 - but Android 15+ ends a dataSync service after six hours in any 24
+(counted while the app is not in front), which a computer attached for a
+working day reaches: `onTimeout` closed the sessions (`session.closing`,
+reason `fgs_timeout`), and every later start was refused the foreground
+("Android did not allow the foreground service now") - no client could
+connect again for the rest of those 24 hours, unless the user opened the
+app. CI's Android 16 emulator showed both (run 49237883791). specialUse has
+no limit and no prerequisite; its subtype (the manifest's
+`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`) says what it is for. Android 10-13 have
+no specialUse and no limit: dataSync stays there.
+`scripts/ci/fgs_limit_test.sh` (CI, Android 16) shortens the limit with
+Android's own knob and holds the service past it, with a second start.
 
 **Started by the shell.** The service is exported with
 `android:permission="android.permission.DUMP"`: the shell (and root) hold

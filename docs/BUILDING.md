@@ -112,4 +112,6 @@ CI runs: first green 45792356217; with Gradle's checksums enforced
 
 **Not verified yet:** real phones and vendors' message stores (threads, MMS
 parts), MMS at all, the default-SMS-app flow (restore, delete, mark read),
-dual SIM, Android 15+'s dataSync time limit.
+dual SIM. (Android 15+'s time limit for dataSync services: the listening
+service is none of them since the review of 2026-12-14, and CI's Android 16
+emulator holds it past a shortened limit - `scripts/ci/fgs_limit_test.sh`.)

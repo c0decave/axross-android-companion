@@ -10,6 +10,15 @@ Fixes of the review of 2026-12-14.
   could go on reading the clipboard. The receiver now takes every switch
   (`protocol/OptOut`, it only ever turns one off) and the notice goes with
   the switch.
+- **The listening service is no dataSync service on Android 14+ any
+  more** (specialUse there; a new install-time permission,
+  `FOREGROUND_SERVICE_SPECIAL_USE`). Android 15+ ends a dataSync service
+  after six hours in any 24 - a computer attached for a working day: the
+  sessions were closed (`fgs_timeout`), and no client could connect again
+  for the rest of those 24 hours (Android refused the service its
+  foreground at every new start) unless the user opened the app. CI holds the
+  service past a shortened limit on Android 16
+  (`scripts/ci/fgs_limit_test.sh`). Android 10-13 keep dataSync.
 - `clipboard.get`: a clip's URI is not opened from the phone's messages,
   contacts or call log also when its authority carries a user (`0@sms`) or
   other case (`protocol/ClipSource`). Such a clip could only ever have

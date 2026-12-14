@@ -933,7 +933,8 @@ fails the chunk with `bad_request`.
 | `session.closing` | one session | `{"reason": "..."}` - the last frame before the companion closes |
 
 `session.closing` reasons: `service_stopping`, `fgs_timeout` (Android 15+
-ended the service's daily time), `protocol_error`, `slow_reader` (the client
+ended the service's daily time: companions up to 0.4.1, whose service was
+of the type dataSync - six hours in any 24), `protocol_error`, `slow_reader` (the client
 did not read for 60 s while frames waited), `too_many_sessions`,
 `handshake_timeout` (no successful `auth` within 10 s of the connection).
 

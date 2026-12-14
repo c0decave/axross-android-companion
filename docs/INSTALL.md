@@ -57,7 +57,7 @@ list: the [README's quickstart](../README.md#quickstart).
 | READ_PHONE_STATE | the SIMs (dual SIM), a send on a chosen SIM, the radio's state (`telephony.info`) | yes |
 | READ_CALL_LOG | the call log (`calls.list`, read only) | yes¹ |
 | POST_NOTIFICATIONS (Android 13+) | the "connected" notification, the restore question | yes |
-| FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC | the listening service | install-time |
+| FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE (Android 14+), FOREGROUND_SERVICE_DATA_SYNC (Android 10-13) | the listening service | install-time |
 | FOREGROUND_SERVICE_MEDIA_PROJECTION | the screen stream (switch `screen`) | install-time |
 | WAKE_LOCK | the screen kept on (switch `keep_awake`) | install-time |
 | **The default SMS app role** | delete, mark read, restore | **no: always the user's tap on the phone** |

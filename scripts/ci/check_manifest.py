@@ -37,6 +37,9 @@ PERMISSIONS = {
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    # Android 14+: the listening service is a specialUse one there (as a
+    # dataSync one Android 15+ ends it after six hours a day)
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
     # revision 3: the screen stream's foreground service (after the user's consent)
     "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
     # review 4: the screen kept on for a computer session (its own switch)

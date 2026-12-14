@@ -44,10 +44,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  * only if it is uid 2000 or 0, shows "axross is connected" while a client
  * is attached, and stops by itself five minutes after the last client left.
  *
- * <p>Type dataSync: an ADB link meets none of connectedDevice's
- * prerequisites on Android 14+ (Bluetooth, USB device/accessory
- * permissions, network-state permissions); Android 15+ limits dataSync to
- * six hours a day ({@link #onTimeout(int, int)}).
+ * <p>Its type: specialUse on Android 14 and later, dataSync on 10 to 13
+ * (where specialUse does not exist). An ADB link meets none of
+ * connectedDevice's prerequisites on Android 14+ (Bluetooth, USB
+ * device/accessory permissions, network-state permissions), and Android
+ * 15+ ends a dataSync service after six hours in any 24 hours
+ * ({@link #onTimeout(int, int)}) - a computer attached for a working day -
+ * and refuses it its foreground for the rest of those 24 hours: no client
+ * could connect again until the user opened the app (CI saw both on
+ * Android 16). scripts/ci/fgs_limit_test.sh holds the service past that
+ * limit in CI.
  */
 public final class CompanionService extends Service {
     static final long IDLE_STOP_MS = 5 * 60_000L;
@@ -143,7 +149,10 @@ public final class CompanionService extends Service {
     private boolean goForeground() {
         Notification n = Notes.service(this, openSessions(), clientName());
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                // (no daily time limit: see the class's note)
+                startForeground(Notes.ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(Notes.ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             } else {
                 startForeground(Notes.ID_SERVICE, n);
@@ -316,10 +325,14 @@ public final class CompanionService extends Service {
         }
     }
 
-    /** Android 15+: the daily time of a dataSync service is used up. */
+    /**
+     * Android 15+: the daily time of a time-limited service is used up. The
+     * service is no such one any more (specialUse); kept for a system that
+     * limits it all the same.
+     */
     @Override
     public void onTimeout(int startId, int fgsType) {
-        L.w("Android ended the service's time (dataSync limit)");
+        L.w("Android ended the service's time (a foreground service time limit)");
         closeAll("fgs_timeout");
         stopSelf();
     }
