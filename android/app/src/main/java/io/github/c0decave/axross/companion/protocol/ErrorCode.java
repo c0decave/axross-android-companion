@@ -17,6 +17,10 @@ public final class ErrorCode {
     public static final String RATE_LIMITED = "rate_limited";
     public static final String NO_SUBSCRIPTION = "no_subscription";
     public static final String BUSY = "busy";
+    /** Revision 6 (authenticated channel): the client's key is not the one pinned at pairing. */
+    public static final String UNKNOWN_BUDDY = "unknown_buddy";
+    /** Revision 6: a pairing the phone's user (or silence) refused. */
+    public static final String DENIED = "denied";
     public static final String USER_DENIED = "user_denied";
     public static final String CANCELLED = "cancelled";
     public static final String INTERNAL = "internal";

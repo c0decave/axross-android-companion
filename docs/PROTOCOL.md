@@ -1447,3 +1447,65 @@ gone) or after 10 minutes without a renewal, and at once when the switch
 goes off. No system setting is changed. Without notification access:
 `service_disabled` (`"service": "notifications"`); a key no longer kept:
 `not_found`.
+
+## 13. Authenticated channel (additive; capability `auth.key`)
+
+Why: the token (section 4) crosses the adb connection in the clear when the
+connection is plaintext (`adb tcpip`, any `ip:port` that is not Wireless
+debugging's TLS): `am startservice --es token` is read by anyone on the path,
+so the HMAC handshake proves only that a peer saw the token. Two long-term
+keys prove more, and an encrypted channel hides the rest. Everything here is
+additive: a companion without a key, and a client with no pin, behave as
+before. Written from buddy's `crates/buddy-companion/src/secure.rs`; the
+vector in `protocol/fixtures/secure.json` is computed by both.
+
+- **Keys.** The phone's: an ECDSA P-256 key in the Android Keystore (never
+  leaves it; Ed25519 is allowed where the Keystore has it, named in `alg`).
+  The computer's: ECDSA P-256, one per installation. Raw public keys are the
+  65-byte uncompressed point (hex in JSON); signatures are DER, SHA-256.
+- **hello** (result) adds `identity: {alg, pub}` and the capability
+  `auth.key`. Only a claim until a session proves it.
+- **Pairing** (once, over a cable or a TLS transport; the client refuses to
+  start it on a plaintext one). All on an authenticated (section 4) session:
+  1. `pair.begin {buddy_alg, buddy_pub, nonce}` (nonce: 32 random bytes,
+     hex) -> `{alg, pub, nonce}` (the companion's key and nonce). The phone
+     notifies its user. The number both screens show is
+     `SAS = SHA-256(parts("axross-companion-sas-1", buddy_alg, buddy_pub,
+     companion_alg, companion_pub, buddy_nonce, companion_nonce))`, first four
+     bytes as a big-endian u32, modulo 10^6, as "ddd ddd"; `parts` is each
+     item as a u32 big-endian length and its bytes.
+  2. The user compares the numbers, says yes on the computer, and says yes on
+     the phone (Pair this computer: They match).
+  3. `pair.confirm {}` -> `{paired: true}` once the phone's user said yes
+     (`denied` for a no or silence; 120 s); the phone keeps `buddy_pub`, the
+     computer keeps `pub`. `pair.cancel {}` ends it. One pairing at a time; three
+     that end in no or silence lock the phone's door for ten minutes (`busy`).
+     `pair.forget {}` works only on a sealed session.
+- **Every session** with a pin: after `auth`, the client sends
+  `secure.begin {client_eph, challenge, buddy_alg, buddy_pub, sig}`:
+  an ephemeral ECDH P-256 point (65 bytes), 32 random bytes, and a signature
+  with its key over `buddy_message`. `buddy_message` is
+  `parts("axross-companion-ake-1", "buddy", client_nonce, companion_nonce,
+  client_eph, "", challenge, buddy_alg, buddy_pub, companion_alg,
+  companion_pub)` (the nonces are hello's and auth's 64-character strings, as
+  their UTF-8 bytes). The companion answers only when `buddy_pub` is the key
+  it pinned (`unknown_buddy` closes the session) and the signature checks
+  (`auth_failed`): `{companion_eph, sig}` with `sig` over `companion_message`
+  (the same with role "companion" and `companion_eph` filled in). The client
+  checks `sig` against the key it pinned.
+- **Keys of the channel.** `shared` is the ECDH x coordinate; `prk =
+  HMAC-SHA256(key = SHA-256(companion_message), shared)`; the client-to-
+  companion key is `HMAC(prk, "axross c2s" 0x01)`, the other direction's
+  `HMAC(prk, "axross s2c" 0x01)`.
+- **Frames from then on** (the answer to `secure.begin` is the last in the
+  clear): kind 4, SEALED. Its payload is AES-256-GCM (12-byte nonce: four
+  zero bytes and the direction's frame counter as a u64 big-endian, from 0;
+  additional data: the byte 4) of the inner frame (its kind byte and its
+  payload); the tag follows the ciphertext. A frame in the clear, one that
+  does not authenticate, a replayed or reordered one ends the session.
+- **No downgrade.** A client that holds a pin for a phone does not talk to a
+  companion that does not offer the exchange or does not prove that key.
+  Without a pin, nothing changes - and the client says the connection is
+  readable.
+- Not covered yet: the ADB fast-mode helper and the views' helpers, which use
+  sockets of their own.

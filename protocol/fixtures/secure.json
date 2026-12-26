@@ -1,0 +1,27 @@
+{
+  "name": "the authenticated channel's shared vector",
+  "description": "Fixed bytes, no key of anyone's. buddy's secure.rs (the_shared_vector) and the companion's SecureTest compute the same from the same inputs. Byte i of a field named seq(start, n) is start+i (mod 256).",
+  "inputs": {
+    "buddy_pub": "04 then seq(0x10, 64)",
+    "companion_pub": "04 then seq(0x50, 64)",
+    "client_eph": "04 then seq(0x90, 64)",
+    "companion_eph": "04 then seq(0xd0, 64)",
+    "challenge": "seq(0x30, 32)",
+    "client_nonce": "64 characters: 0a repeated 32 times (text, as its UTF-8 bytes)",
+    "companion_nonce": "64 characters: 0b repeated 32 times",
+    "sas_buddy_nonce": "32 bytes of 0x01",
+    "sas_companion_nonce": "32 bytes of 0x02",
+    "shared_secret": "32 bytes: 0xa0 + i",
+    "sealed_plaintext_frame": "0x00000003 0x01 '{' '}' (length, kind, payload)"
+  },
+  "alg": "p256",
+  "sas": "470 288",
+  "buddy_message_sha256": "300350e8410d68030b01d005bd90fb13fbe3a2a4ebf1164ff5637a2500239b86",
+  "companion_message_sha256": "2e36ff733c1e1acc4e2d8eeb72a7d748532cc91fa2f03c30170b270529534918",
+  "client_to_companion_key": "cf7bbecaf902b5268a80f62a57d5d33a46276c548477775a47e63e1b2b661e92",
+  "companion_to_client_key": "e50d97487189850e8fda09a731381c0c724ca130c9b016a8419b069dc7d9de7a",
+  "sealed_frames_client_to_companion": [
+    "0000001404b7f9bfd59ec2caa4f373785da8ecd056846c71",
+    "0000001404f7c2dfb2eadb308d54161b64734ca615e4e557"
+  ]
+}

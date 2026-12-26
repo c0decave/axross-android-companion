@@ -19,6 +19,12 @@ public final class Frame {
      * treats it, like any unknown kind, as a broken stream.
      */
     public static final int KIND_MEDIA = 0x03;
+    /**
+     * SEALED (revision 6, docs/PROTOCOL.md "Authenticated channel"): after
+     * {@code secure.begin} every frame in both directions is one: the
+     * payload is AES-256-GCM of the inner frame's kind and payload.
+     */
+    public static final int KIND_SEALED = Secure.KIND_SEALED;
     /** A MEDIA payload's header: stream u32, type u8, flags u8, pts_us u64. */
     public static final int MEDIA_HEADER = 4 + 1 + 1 + 8;
 
@@ -101,6 +107,60 @@ public final class Frame {
         readFully(in, payload, 0, payloadLength);
         Frame frame = new Frame(kind, payload, payloadLength);
         if (kind == KIND_BLOB) {
+            if (frame.blobId() == 0) {
+                throw new ProtocolException("blob id 0");
+            }
+            if ((frame.blobFlags() & ~FLAG_LAST) != 0) {
+                throw new ProtocolException("unknown blob flags");
+            }
+        }
+        return frame;
+    }
+
+    /**
+     * [{@link #read}] on an encrypted session: every frame must be a sealed
+     * one that opens under the next counter; the inner frame is returned. A
+     * frame in the clear, a changed or a replayed one is a broken stream.
+     */
+    public static Frame readSealed(InputStream in, int maxJson, Secure.Half open)
+            throws IOException, ProtocolException {
+        byte[] head = new byte[4];
+        int first = in.read();
+        if (first < 0) {
+            return null;
+        }
+        head[0] = (byte) first;
+        readFully(in, head, 1, 3);
+        long length = readU32(head, 0);
+        // (the kind, then at least the inner kind byte and the 16-byte tag)
+        if (length < 1 + 1 + 16 || length > MAX_LENGTH + 17) {
+            throw new ProtocolException("frame length " + length + " out of range");
+        }
+        int kind = in.read();
+        if (kind != KIND_SEALED) {
+            throw new ProtocolException("a frame in the clear on an encrypted session");
+        }
+        byte[] sealed = new byte[(int) length - 1];
+        readFully(in, sealed, 0, sealed.length);
+        byte[] inner = open.open(sealed);
+        if (inner == null || inner.length < 1) {
+            throw new ProtocolException("a frame that does not authenticate");
+        }
+        int innerKind = inner[0] & 0xff;
+        byte[] payload = java.util.Arrays.copyOfRange(inner, 1, inner.length);
+        if (innerKind == KIND_JSON) {
+            if (payload.length > maxJson) {
+                return new Frame(innerKind, null, payload.length);
+            }
+        } else if (innerKind == KIND_BLOB) {
+            if (payload.length < BLOB_HEADER) {
+                throw new ProtocolException("blob chunk shorter than its header");
+            }
+        } else {
+            throw new ProtocolException("unknown frame kind " + innerKind);
+        }
+        Frame frame = new Frame(innerKind, payload, payload.length);
+        if (innerKind == KIND_BLOB) {
             if (frame.blobId() == 0) {
                 throw new ProtocolException("blob id 0");
             }

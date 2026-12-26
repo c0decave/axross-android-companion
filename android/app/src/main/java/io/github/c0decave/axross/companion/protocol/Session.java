@@ -193,6 +193,30 @@ public final class Session {
 
     private static final AtomicLong NUMBERS = new AtomicLong();
 
+    // -- the authenticated channel (docs/PROTOCOL.md, revision 6) ----------------------------
+
+    private static volatile Secure.Identity identity;
+    private static volatile Secure.Pins pins;
+    private static volatile Pairing pairing;
+
+    /**
+     * The phone's key, what it pinned and its pairing (set once by the
+     * service; none: hello offers no {@code auth.key} and the methods are
+     * unknown).
+     */
+    public static void install(Secure.Identity id, Secure.Pins p, Pairing pr) {
+        identity = id;
+        pins = p;
+        pairing = pr;
+    }
+
+    /** The reader's key once the session is sealed (read by the reader thread only). */
+    private volatile Secure.Half openIn;
+    /** The writer's: set by the writer thread after the answer to secure.begin went out. */
+    private volatile Secure.Half sealOut;
+    private volatile String clientNonceHex = "";
+    private volatile String companionNonceHex = "";
+
     /** A session's number: for the log and to route a send's events back. */
     public final long number = NUMBERS.incrementAndGet();
 
@@ -319,7 +343,7 @@ public final class Session {
             }, Protocol.HANDSHAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
             InputStream in = transport.input();
             Frame frame;
-            while (!closed && (frame = Frame.read(in, Protocol.MAX_REQUEST_JSON)) != null) {
+            while (!closed && (frame = readFrame(in)) != null) {
                 if (frame.kind == Frame.KIND_BLOB) {
                     blobs.add(frame);
                 } else if (frame.skipped()) {
@@ -344,6 +368,12 @@ public final class Session {
             READING.remove(name());
             close(reason, notify);
         }
+    }
+
+    private Frame readFrame(InputStream in) throws IOException, ProtocolException {
+        Secure.Half h = openIn;
+        return h == null ? Frame.read(in, Protocol.MAX_REQUEST_JSON)
+                : Frame.readSealed(in, Protocol.MAX_REQUEST_JSON, h);
     }
 
     @SuppressWarnings("unchecked")
@@ -395,6 +425,14 @@ public final class Session {
         if (!authenticated) {
             reply(id, new RequestException(ErrorCode.HANDSHAKE_REQUIRED, "hello and auth come first"));
             close(null, false);
+            return;
+        }
+        if ("secure.begin".equals(method)) {
+            onSecureBegin(id, params);
+            return;
+        }
+        if (method.startsWith("pair.")) {
+            onPair(id, method, params);
             return;
         }
         Object value;
@@ -517,9 +555,21 @@ public final class Session {
         clientName = hello.client == null ? "" : hello.client;
         clientVersion = hello.clientVersion == null ? "" : hello.clientVersion;
         String companionNonce = Tokens.nonce();
+        companionNonceHex = companionNonce;
         Map<String, Object> result = Json.obj("protocol", (long) version);
         result.putAll(handler.hello(this, hello));
         result.put("session", name());
+        Secure.Identity me = identity;
+        if (me != null) {
+            // (revision 6: the key the phone signs with - a claim until a
+            // session proves it - and the capability of the exchange)
+            Object caps = result.get("capabilities");
+            if (caps instanceof List) {
+                ((List<Object>) caps).add(Secure.CAPABILITY);
+            }
+            result.put("identity", Json.obj("alg", me.alg(), "pub", Secure.hex(me.publicKey())));
+        }
+        clientNonceHex = hello.clientNonce;
         result.put("auth", Json.obj("companion_nonce", companionNonce,
                 "proof", Tokens.companionProof(token, hello.clientNonce, companionNonce)));
         synchronized (lock) {
@@ -560,6 +610,129 @@ public final class Session {
             handler.authenticated(this);
         } catch (RuntimeException e) {
             log.warn("session " + number + ": authenticated handler failed");
+        }
+    }
+
+    /**
+     * secure.begin (revision 6): the client proves the key pinned at pairing
+     * and the phone proves its own over this session's transcript; every
+     * frame after the answer is sealed, both ways. Runs on the reader thread:
+     * the next frame it reads is the first sealed one.
+     */
+    private void onSecureBegin(long id, Params params) {
+        Secure.Identity me = identity;
+        Secure.Pins p = pins;
+        if (me == null || p == null) {
+            reply(id, new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method"));
+            return;
+        }
+        if (openIn != null) {
+            reply(id, RequestException.bad("method", "the session is encrypted already"));
+            return;
+        }
+        try {
+            String buddyAlg = params.reqString("buddy_alg", 1, 16);
+            byte[] buddyKey = Secure.unhex(params.reqString("buddy_pub", 2, 200));
+            byte[] clientEph = Secure.unhex(params.reqString("client_eph", 2, 200));
+            byte[] challenge = Secure.unhex(params.reqString("challenge", 2, 200));
+            byte[] sig = Secure.unhex(params.reqString("sig", 2, 400));
+            if (buddyKey == null || clientEph == null || challenge == null || sig == null) {
+                throw RequestException.bad("params", "not hex");
+            }
+            Secure.Begun b = Secure.begin(me, p, clientNonceHex, companionNonceHex, buddyAlg, buddyKey, clientEph,
+                    challenge, sig);
+            // (the answer goes out in the clear; the writer starts sealing
+            // after it, the reader opens from the next frame on)
+            List<byte[]> group = new SealSwitch(new Secure.Half(b.companionToClient));
+            group.add(Frame.json(Json.write(Json.obj("id", id, "ok", true, "result",
+                    Json.obj("companion_eph", b.companionEph, "sig", b.signature)))));
+            openIn = new Secure.Half(b.clientToCompanion);
+            outbox.put(group, true);
+            log.info("session " + number + ": the channel is encrypted");
+        } catch (Secure.Refused e) {
+            log.warn("session " + number + ": secure.begin -> " + e.code);
+            reply(id, new RequestException(e.code, "the exchange was refused"));
+            close(null, false);
+        } catch (RequestException e) {
+            reply(id, e);
+        } catch (java.security.GeneralSecurityException e) {
+            log.warn("session " + number + ": secure.begin failed");
+            reply(id, new RequestException(ErrorCode.INTERNAL, "internal error"));
+            close(null, false);
+        }
+    }
+
+    /**
+     * pair.begin, pair.confirm, pair.cancel, pair.forget (revision 6): the
+     * pairing of the computer's key. confirm waits for the phone's user, so
+     * it runs on the executor; forget only on an encrypted session.
+     */
+    private void onPair(final long id, String method, Params params) {
+        final Secure.Identity me = identity;
+        final Pairing pr = pairing;
+        final Secure.Pins p = pins;
+        if (me == null || pr == null || p == null) {
+            reply(id, new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method"));
+            return;
+        }
+        try {
+            switch (method) {
+                case "pair.begin": {
+                    String alg = params.reqString("buddy_alg", 1, 16);
+                    byte[] key = Secure.unhex(params.reqString("buddy_pub", 2, 200));
+                    byte[] nonce = Secure.unhex(params.reqString("nonce", 2, 200));
+                    if (key == null || nonce == null) {
+                        throw RequestException.bad("params", "not hex");
+                    }
+                    String mine = pr.begin(me, alg, key, nonce);
+                    reply(id, Json.obj("alg", me.alg(), "pub", Secure.hex(me.publicKey()), "nonce", mine));
+                    return;
+                }
+                case "pair.confirm":
+                    executor.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                pr.confirm();
+                                reply(id, Json.obj("paired", true));
+                            } catch (Secure.Refused e) {
+                                reply(id, new RequestException(
+                                        "denied".equals(e.code) ? ErrorCode.DENIED : e.code, "not paired"));
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
+                    });
+                    return;
+                case "pair.cancel":
+                    pr.cancel();
+                    reply(id, Json.obj());
+                    return;
+                case "pair.forget":
+                    if (openIn == null) {
+                        throw new RequestException(ErrorCode.DENIED, "only over the encrypted channel");
+                    }
+                    p.forget();
+                    reply(id, Json.obj());
+                    return;
+                default:
+                    reply(id, new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method"));
+            }
+        } catch (Secure.Refused e) {
+            reply(id, new RequestException(e.code, "not paired"));
+        } catch (RequestException e) {
+            reply(id, e);
+        }
+    }
+
+    /** The answer to secure.begin: the writer seals everything after it. */
+    private static final class SealSwitch extends ArrayList<byte[]> {
+        private static final long serialVersionUID = 1L;
+        final transient Secure.Half half;
+
+        SealSwitch(Secure.Half half) {
+            super(1);
+            this.half = half;
         }
     }
 
@@ -793,10 +966,15 @@ public final class Session {
                     }
                     long size = 0;
                     for (byte[] f : group) {
-                        out.write(f);
+                        Secure.Half seal = sealOut;
+                        out.write(seal == null ? f : seal.sealFrame(f));
                         size += f.length;
                     }
                     out.flush();
+                    if (group instanceof SealSwitch) {
+                        // (the answer is out in the clear: sealed from here)
+                        sealOut = ((SealSwitch) group).half;
+                    }
                     synchronized (this) {
                         queue.pollFirst();
                         queued -= size;
@@ -808,8 +986,9 @@ public final class Session {
                         notifyAll();
                     }
                 }
-            } catch (IOException | InterruptedException e) {
-                // (the connection is gone)
+            } catch (IOException | InterruptedException | java.security.GeneralSecurityException e) {
+                // (the connection is gone, or a frame could not be sealed:
+                // never written in the clear instead)
             } finally {
                 synchronized (this) {
                     finished = true;

@@ -102,6 +102,8 @@ public final class CompanionService extends Service {
         timers = Executors.newScheduledThreadPool(2, daemon("axross-companion-timer"));
         // (the send store, read before the first client: hello names it)
         Sends.get(this);
+        // (the authenticated channel: this phone's key, the pinned computer)
+        SecureGlue.install(this);
         backend = new Backend(this);
         running = this;
         backend.start();

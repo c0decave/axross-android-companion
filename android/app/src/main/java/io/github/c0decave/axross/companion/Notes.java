@@ -25,6 +25,8 @@ public final class Notes {
     static final int ID_CONTROL = 5;
     /** Review 4: each read of the clipboard by the computer is said on the phone. */
     static final int ID_CLIPBOARD_READ = 6;
+    /** The authenticated channel's pairing question. */
+    static final int ID_PAIR = 7;
 
     private Notes() {
     }
@@ -109,6 +111,30 @@ public final class Notes {
                 .setContentIntent(pi)
                 .build();
         notify(c, ID_RESTORE, n);
+    }
+
+    /** "axross wants to pair its key": the number is on the screen it opens, never here. */
+    static void pairQuestion(Context c) {
+        Intent i = new Intent(c, PairActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CHANNEL_ASK)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(c.getString(R.string.note_pair_title))
+                .setContentText(c.getString(R.string.note_pair_text))
+                .setCategory(Notification.CATEGORY_RECOMMENDATION)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+        notify(c, ID_PAIR, n);
+    }
+
+    static void cancelPairQuestion(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) {
+            nm.cancel(ID_PAIR);
+        }
     }
 
     static void cancelRestoreQuestion(Context c) {

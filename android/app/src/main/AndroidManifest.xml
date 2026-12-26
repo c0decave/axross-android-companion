@@ -114,6 +114,17 @@
             android:taskAffinity=""
             android:theme="@style/ShellStartTheme" />
 
+        <!-- Revision 6: the authenticated channel's pairing question (the
+             number, Yes or No). Opened from the service's own notification
+             only: exported to nobody, takes nothing from its intent, and
+             its window is secure (no screenshot, no screen share). -->
+        <activity
+            android:name=".PairActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/CompanionTheme" />
+
         <!-- Revision 4: the notification mirror. Only the system binds it
              (BIND_NOTIFICATION_LISTENER_SERVICE), once the phone's user has
              given notification access in Settings; it also needs the

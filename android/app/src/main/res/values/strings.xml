@@ -83,4 +83,12 @@
     <string name="chat_copy_note">Google Messages keeps RCS chats in its own storage, which no other app can read. With this on, the messages that Google Messages and Samsung Messages show in their notifications are kept here from now on (never older ones), except one-time codes (on Android 15 and later the ones Android marks as sensitive, below that messages with a 4 to 8 digit number and a word like code, PIN or password): at most 5,000, at most 30 days, encrypted with a key in this phone\'s keystore, never backed up, never logged. The computer reads them only while this is on. Turning it off deletes them. Also needs notification access for the companion in Settings.</string>
     <string name="chat_copy_clear">Delete the kept chat messages</string>
     <string name="chat_copy_cleared">The kept chat messages are deleted</string>
+    <string name="note_pair_title">axross wants to pair its key</string>
+    <string name="note_pair_text">Tap to compare the number with the computer\'s screen.</string>
+    <string name="pair_title">Pair this computer</string>
+    <string name="pair_text">Is this the number the computer shows now? Say yes only if both numbers are the same and you started this pairing yourself. The computer\'s key is %1$s.</string>
+    <string name="pair_yes">They match</string>
+    <string name="pair_no">They differ</string>
+    <string name="pair_none">No pairing is waiting.</string>
+    <string name="pair_close">Close</string>
 </resources>
