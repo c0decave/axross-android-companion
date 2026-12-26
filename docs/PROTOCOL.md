@@ -1465,30 +1465,46 @@ vector in `protocol/fixtures/secure.json` is computed by both.
   65-byte uncompressed point (hex in JSON); signatures are DER, SHA-256.
 - **hello** (result) adds `identity: {alg, pub}` and the capability
   `auth.key`. Only a claim until a session proves it.
-- **Pairing** (once, over a cable or a TLS transport; the client refuses to
-  start it on a plaintext one). All on an authenticated (section 4) session:
-  1. `pair.begin {buddy_alg, buddy_pub, nonce}` (nonce: 32 random bytes,
-     hex) -> `{alg, pub, nonce}` (the companion's key and nonce). The phone
-     notifies its user. The number both screens show is
-     `SAS = SHA-256(parts("axross-companion-sas-1", buddy_alg, buddy_pub,
-     companion_alg, companion_pub, buddy_nonce, companion_nonce))`, first four
-     bytes as a big-endian u32, modulo 10^6, as "ddd ddd"; `parts` is each
-     item as a u32 big-endian length and its bytes.
-  2. The user compares the numbers, says yes on the computer, and says yes on
+- **Pairing** (once; safe on any transport, because the two numbers cannot
+  be made equal by something between the two: the computer commits to its
+  nonce before it learns the phone's, and reveals it after). All on an
+  authenticated (section 4) session:
+  1. `pair.begin {buddy_alg, buddy_pub, commit}` (`commit`: 32 bytes, hex,
+     `SHA-256(parts("axross-companion-commit-1", buddy_alg, buddy_pub,
+     buddy_nonce, context))`, `context` = hello's `client_nonce` then
+     `companion_nonce`, as text bytes) -> `{alg, pub, nonce}` (the companion's
+     key and its own nonce, 32 random bytes hex). Nothing is shown yet. With a
+     pin held, only on a sealed session (`denied`: forget the pairing on the
+     phone first).
+  2. `pair.reveal {nonce}` (the computer's nonce, hex) -> `{}`. The phone
+     checks it against `commit` (`bad_commit` ends the pairing) and only
+     then notifies its user. The number both screens show is
+     `SAS = SHA-256(parts("axross-companion-sas-2", buddy_alg, buddy_pub,
+     companion_alg, companion_pub, buddy_nonce, companion_nonce, context,
+     commit))`, first four bytes as a big-endian u32, modulo 10^6, as
+     "ddd ddd"; `parts` is each item as a u32 big-endian length and its bytes.
+  3. The user compares the numbers, says yes on the computer, and says yes on
      the phone (Pair this computer: They match).
-  3. `pair.confirm {}` -> `{paired: true}` once the phone's user said yes
+  4. `pair.confirm {}` -> `{paired: true}` once the phone's user said yes
      (`denied` for a no or silence; 120 s); the phone keeps `buddy_pub`, the
-     computer keeps `pub`. `pair.cancel {}` ends it. One pairing at a time; three
-     that end in no or silence lock the phone's door for ten minutes (`busy`).
-     `pair.forget {}` works only on a sealed session.
+     computer keeps `pub`. `pair.cancel {}` ends it. Only the session that
+     began a pairing can reveal, confirm or cancel it. One pairing at a time;
+     three in a row that did not end in two yes - a no, silence, a cancel, a
+     `bad_commit` - lock the phone's door for ten minutes (`busy`): a relay
+     that begins and cancels unseen is stopped by the third. `pair.forget {}`
+     works only on a sealed session; the phone's own screen has a "Forget the
+     paired computer" button (the way out when the computer's key is lost).
 - **Every session** with a pin: after `auth`, the client sends
   `secure.begin {client_eph, challenge, buddy_alg, buddy_pub, sig}`:
   an ephemeral ECDH P-256 point (65 bytes), 32 random bytes, and a signature
   with its key over `buddy_message`. `buddy_message` is
   `parts("axross-companion-ake-1", "buddy", client_nonce, companion_nonce,
   client_eph, "", challenge, buddy_alg, buddy_pub, companion_alg,
-  companion_pub)` (the nonces are hello's and auth's 64-character strings, as
-  their UTF-8 bytes). The companion answers only when `buddy_pub` is the key
+  companion_pub, hello_hash)` (the nonces are hello's and auth's 64-character
+  strings, as their UTF-8 bytes; `hello_hash` is SHA-256 of the payload of the
+  companion's `hello` answer exactly as it was sent: a relay that edits the
+  hello - strips `auth.key`, changes the key it names - breaks both
+  signatures). The companion answers only when `buddy_pub` is the key
   it pinned (`unknown_buddy` closes the session) and the signature checks
   (`auth_failed`): `{companion_eph, sig}` with `sig` over `companion_message`
   (the same with role "companion" and `companion_eph` filled in). The client
@@ -1503,9 +1519,11 @@ vector in `protocol/fixtures/secure.json` is computed by both.
   additional data: the byte 4) of the inner frame (its kind byte and its
   payload); the tag follows the ciphertext. A frame in the clear, one that
   does not authenticate, a replayed or reordered one ends the session.
-- **No downgrade.** A client that holds a pin for a phone does not talk to a
-  companion that does not offer the exchange or does not prove that key.
-  Without a pin, nothing changes - and the client says the connection is
-  readable.
+- **No downgrade.** A client that holds a pin for a phone asks the phone
+  for the exchange whatever its hello says it offers, and does not talk to a
+  companion that does not answer it or does not prove that key. A phone that
+  holds a pin serves no session that is not sealed (`denied`), `secure.begin`
+  and the pairing methods apart. Without a pin, nothing changes - and the
+  client says the connection is readable.
 - Not covered yet: the ADB fast-mode helper and the views' helpers, which use
   sockets of their own.
