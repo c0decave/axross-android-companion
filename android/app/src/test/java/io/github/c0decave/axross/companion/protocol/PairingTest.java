@@ -161,6 +161,57 @@ public class PairingTest {
     }
 
     @Test
+    public void aNoFreesThePhoneAtOnce() throws Exception {
+        Secure.Identity me = me();
+        begin(me, buddyKey());
+        pairing.reveal(me, nonce, session);
+        pairing.userAnswer(false);
+        assertFalse("a no ends the pairing: the phone is not busy", pairing.pending());
+        assertNull(shown);
+        // the next pairing can begin straight away (one strike so far)
+        begin(me, buddyKey());
+        assertTrue(pairing.pending());
+    }
+
+    @Test
+    public void aSuccessfulPairingResetsTheStrikes() throws Exception {
+        Secure.Identity me = me();
+        // two failures ...
+        for (int i = 0; i < Pairing.MAX_FAILED - 1; i++) {
+            begin(me, buddyKey());
+            pairing.cancel(session);
+        }
+        // ... then a pairing that works ...
+        byte[] key = buddyKey();
+        begin(me, key);
+        pairing.reveal(me, nonce, session);
+        pairing.userAnswer(true);
+        assertTrue(pairing.confirm(session));
+        // ... and two more failures do not lock the door (the count started again)
+        for (int i = 0; i < Pairing.MAX_FAILED - 1; i++) {
+            begin(me, buddyKey());
+            pairing.cancel(session);
+        }
+        begin(me, buddyKey());
+        assertTrue(pairing.pending());
+    }
+
+    @Test
+    public void failuresFromLongAgoAreNotHeldAgainstANewOne() throws Exception {
+        Secure.Identity me = me();
+        for (int i = 0; i < Pairing.MAX_FAILED - 1; i++) {
+            begin(me, buddyKey());
+            pairing.cancel(session);
+        }
+        now.addAndGet(Pairing.LOCKOUT_MS + 1);
+        // the third failure, long after the first two: no lockout
+        begin(me, buddyKey());
+        pairing.cancel(session);
+        begin(me, buddyKey());
+        assertTrue(pairing.pending());
+    }
+
+    @Test
     public void silenceExpiresAndThreeFailuresLockTheDoor() throws Exception {
         for (int i = 0; i < Pairing.MAX_FAILED; i++) {
             begin(me(), buddyKey());

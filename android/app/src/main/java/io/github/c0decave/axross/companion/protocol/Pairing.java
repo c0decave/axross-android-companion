@@ -51,11 +51,15 @@ public final class Pairing {
     private boolean revealed;
     /** The session that began it: only that one reveals, confirms or cancels. */
     private Object owner;
+    /** The session whose pairing the phone's user refused: its confirm is answered {@code denied}. */
+    private Object deniedFor;
     private long bornMs;
     /** null: not answered yet. */
     private Boolean userSaid;
     private boolean computerSaid;
     private int failed;
+    /** When the first of the counted failures happened (they expire after {@link #LOCKOUT_MS}). */
+    private long firstFailedMs;
     private long lockedUntilMs;
     private String sas;
 
@@ -81,10 +85,16 @@ public final class Pairing {
         if (now < lockedUntilMs || active) {
             throw new Secure.Refused("busy");
         }
+        if (lockedUntilMs != 0) {
+            // (the lockout is over: a fresh count - review net-3 Java gaps)
+            lockedUntilMs = 0;
+            failed = 0;
+        }
         if (!"p256".equals(buddyAlg) || Secure.p256(buddyKey) == null || commitment == null
                 || commitment.length != 32 || sessionContext == null) {
             throw new Secure.Refused("bad_request");
         }
+        deniedFor = null;
         mine = Secure.random(32);
         alg = buddyAlg;
         key = buddyKey;
@@ -122,12 +132,21 @@ public final class Pairing {
         ui.ask(sas, Secure.fingerprint(key));
     }
 
-    /** The user on the phone: yes or no. */
+    /**
+     * The user on the phone: yes or no. A no ends the pairing at once (it
+     * counts as a failed one): the phone is not left "busy" for other
+     * pairings until the computer cancels or two minutes pass (review net-3).
+     */
     public synchronized void userAnswer(boolean yes) {
         if (!active) {
             return;
         }
         userSaid = yes;
+        if (!yes) {
+            deniedFor = owner;
+            end(true);
+            return;
+        }
         notifyAll();
     }
 
@@ -141,6 +160,10 @@ public final class Pairing {
      */
     public boolean confirm(Object by) throws Secure.Refused, InterruptedException {
         synchronized (this) {
+            if (!active && by != null && by == deniedFor) {
+                deniedFor = null;
+                throw new Secure.Refused("denied");
+            }
             if (!active || !revealed || by != owner) {
                 throw new Secure.Refused("bad_request");
             }
@@ -196,9 +219,20 @@ public final class Pairing {
         revealed = false;
         userSaid = null;
         sas = null;
-        if (failure && ++failed >= MAX_FAILED) {
+        long now = clock.getAsLong();
+        if (!failure) {
+            // (a pairing that worked ends the count)
             failed = 0;
-            lockedUntilMs = clock.getAsLong() + LOCKOUT_MS;
+        } else {
+            if (failed == 0 || now - firstFailedMs > LOCKOUT_MS) {
+                // (failures from long ago are not held against this one)
+                failed = 0;
+                firstFailedMs = now;
+            }
+            if (++failed >= MAX_FAILED) {
+                failed = 0;
+                lockedUntilMs = now + LOCKOUT_MS;
+            }
         }
         ui.clear();
         notifyAll();

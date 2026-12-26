@@ -1494,6 +1494,16 @@ vector in `protocol/fixtures/secure.json` is computed by both.
      that begins and cancels unseen is stopped by the third. `pair.forget {}`
      works only on a sealed session; the phone's own screen has a "Forget the
      paired computer" button (the way out when the computer's key is lost).
+     The phone's own "No" ends the pairing at once (the computer's later
+     `pair.confirm` is answered `denied`) and counts as a failed one; the
+     failed count starts again after a pairing that worked, after the lockout,
+     and when the oldest counted failure is ten minutes old. `pair.begin` over a
+     pin is taken on a sealed session only (the computer re-pairs over its
+     authenticated exchange); an anyone-with-the-token session holding the pairing
+     for two minutes, three times in a row, locks pairing out for ten minutes -
+     a denial of the pairing (not of the paired channel) that anyone who saw the
+     token in a plaintext ADB can cause; accepted by the design, the phone's
+     user sees nothing to confirm.
 - **Every session** with a pin: after `auth`, the client sends
   `secure.begin {client_eph, challenge, buddy_alg, buddy_pub, sig}`:
   an ephemeral ECDH P-256 point (65 bytes), 32 random bytes, and a signature
