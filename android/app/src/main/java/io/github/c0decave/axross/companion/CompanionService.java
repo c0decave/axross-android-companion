@@ -103,7 +103,8 @@ public final class CompanionService extends Service {
         // (the send store, read before the first client: hello names it)
         Sends.get(this);
         // (the authenticated channel: this phone's key, the pinned computer)
-        SecureGlue.install(this);
+        // (on a thread of its own: the Keystore makes a key slowly on some phones - an ANR on the first start)
+        new Thread(() -> SecureGlue.install(this), "axross-companion-key").start();
         backend = new Backend(this);
         running = this;
         backend.start();

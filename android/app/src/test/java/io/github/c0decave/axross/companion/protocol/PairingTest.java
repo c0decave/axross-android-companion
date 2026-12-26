@@ -80,27 +80,79 @@ public class PairingTest {
         return Secure.point((ECPublicKey) g.generateKeyPair().getPublic());
     }
 
+    private static final byte[] CONTEXT = "0a0a0b0b".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private final Object session = new Object();
+    private byte[] nonce;
+
+    /** The computer's begin: key, commitment to a fresh nonce. */
+    private String begin(Secure.Identity me, byte[] key) throws Exception {
+        nonce = Secure.random(32);
+        return pairing.begin(me, "p256", key, Secure.commitment("p256", key, nonce, CONTEXT), CONTEXT, session);
+    }
+
     @Test
     public void nothingIsPinnedUntilBothSaidYes() throws Exception {
         Secure.Identity me = me();
         byte[] key = buddyKey();
-        String mine = pairing.begin(me, "p256", key, Secure.random(32));
+        String mine = begin(me, key);
         assertEquals(64, mine.length());
+        assertNull("no number before the reveal", shown);
+        pairing.reveal(me, nonce, session);
         assertNotNull(shown);
+        assertEquals(Secure.sas("p256", key, "p256", me.publicKey(), nonce, Secure.unhex(mine), CONTEXT), shown);
         assertNull(pinned[0]);
         // the user says yes first, then the computer confirms
         pairing.userAnswer(true);
-        assertTrue(pairing.confirm());
+        assertTrue(pairing.confirm(session));
         assertEquals(Secure.hex(key), pinned[0][1]);
         assertNull("the question is taken away", shown);
     }
 
     @Test
+    public void aRevealThatIsNotTheCommitmentShowsNothingAndCounts() throws Exception {
+        Secure.Identity me = me();
+        begin(me, buddyKey());
+        byte[] other = nonce.clone();
+        other[0] ^= 1;
+        try {
+            pairing.reveal(me, other, session);
+            fail("a nonce that was not committed to was taken");
+        } catch (Secure.Refused e) {
+            assertEquals("bad_commit", e.code);
+        }
+        assertNull(shown);
+        assertFalse(pairing.pending());
+    }
+
+    @Test
+    public void onlyTheBeginningSessionCanRevealConfirmOrCancel() throws Exception {
+        Secure.Identity me = me();
+        begin(me, buddyKey());
+        try {
+            pairing.reveal(me, nonce, new Object());
+            fail("another session revealed");
+        } catch (Secure.Refused e) {
+            assertEquals("bad_request", e.code);
+        }
+        pairing.cancel(new Object());
+        assertTrue("another session's cancel is no cancel", pairing.pending());
+        pairing.reveal(me, nonce, session);
+        try {
+            pairing.confirm(new Object());
+            fail("another session confirmed");
+        } catch (Secure.Refused e) {
+            assertEquals("bad_request", e.code);
+        }
+    }
+
+    @Test
     public void aNoOnThePhoneKeepsNothing() throws Exception {
-        pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+        Secure.Identity me = me();
+        begin(me, buddyKey());
+        pairing.reveal(me, nonce, session);
         pairing.userAnswer(false);
         try {
-            pairing.confirm();
+            pairing.confirm(session);
             fail("paired on a no");
         } catch (Secure.Refused e) {
             assertEquals("denied", e.code);
@@ -111,33 +163,48 @@ public class PairingTest {
     @Test
     public void silenceExpiresAndThreeFailuresLockTheDoor() throws Exception {
         for (int i = 0; i < Pairing.MAX_FAILED; i++) {
-            pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+            begin(me(), buddyKey());
             now.addAndGet(Pairing.LIFETIME_MS + 1);
             assertFalse(pairing.pending());
         }
         try {
-            pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+            begin(me(), buddyKey());
             fail("opened during the lockout");
         } catch (Secure.Refused e) {
             assertEquals("busy", e.code);
         }
         now.addAndGet(Pairing.LOCKOUT_MS + 1);
-        pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+        begin(me(), buddyKey());
         assertTrue(pairing.pending());
     }
 
     @Test
-    public void oneAtATimeAndOnlyAKeyThatIsAPoint() throws Exception {
-        pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+    public void beginAndCancelUnseenThreeTimesLocksTheDoor() throws Exception {
+        // a relay that tries commitments without ever showing a number
+        for (int i = 0; i < Pairing.MAX_FAILED; i++) {
+            begin(me(), buddyKey());
+            pairing.cancel(session);
+        }
         try {
-            pairing.begin(me(), "p256", buddyKey(), Secure.random(32));
+            begin(me(), buddyKey());
+            fail("opened during the lockout");
+        } catch (Secure.Refused e) {
+            assertEquals("busy", e.code);
+        }
+    }
+
+    @Test
+    public void oneAtATimeAndOnlyAKeyThatIsAPoint() throws Exception {
+        begin(me(), buddyKey());
+        try {
+            begin(me(), buddyKey());
             fail("two at once");
         } catch (Secure.Refused e) {
             assertEquals("busy", e.code);
         }
-        pairing.cancel();
+        pairing.cancel(session);
         try {
-            pairing.begin(me(), "p256", new byte[65], Secure.random(32));
+            begin(me(), new byte[65]);
             fail("a key that is no point");
         } catch (Secure.Refused e) {
             assertEquals("bad_request", e.code);

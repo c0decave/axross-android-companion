@@ -55,7 +55,8 @@ public final class Secure {
     public static final int KIND_SEALED = 0x04;
 
     private static final String LABEL = "axross-companion-ake-1";
-    private static final String SAS_LABEL = "axross-companion-sas-1";
+    private static final String SAS_LABEL = "axross-companion-sas-2";
+    private static final String COMMIT_LABEL = "axross-companion-commit-1";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     // -- bytes ------------------------------------------------------------------------------
@@ -170,11 +171,25 @@ public final class Secure {
 
     // -- the pairing number -----------------------------------------------------------------
 
-    /** Six digits "123 456" from both keys and both nonces. */
+    /**
+     * What the computer commits to before it reveals its nonce (review net-2
+     * R1): SHA-256 over its key, the nonce and the session's context (the two
+     * handshake nonces, as text).
+     */
+    public static byte[] commitment(String buddyAlg, byte[] buddy, byte[] nonce, byte[] context) {
+        return sha256(parts(COMMIT_LABEL.getBytes(StandardCharsets.UTF_8), buddyAlg.getBytes(StandardCharsets.UTF_8),
+                buddy, nonce, context));
+    }
+
+    /**
+     * Six digits "123 456" from the whole pairing transcript: both keys, both
+     * nonces, the session's context and the computer's commitment.
+     */
     public static String sas(String buddyAlg, byte[] buddy, String companionAlg, byte[] companion,
-            byte[] buddyNonce, byte[] companionNonce) {
+            byte[] buddyNonce, byte[] companionNonce, byte[] context) {
         byte[] m = parts(SAS_LABEL.getBytes(StandardCharsets.UTF_8), buddyAlg.getBytes(StandardCharsets.UTF_8), buddy,
-                companionAlg.getBytes(StandardCharsets.UTF_8), companion, buddyNonce, companionNonce);
+                companionAlg.getBytes(StandardCharsets.UTF_8), companion, buddyNonce, companionNonce, context,
+                commitment(buddyAlg, buddy, buddyNonce, context));
         long n = (ByteBuffer.wrap(sha256(m), 0, 4).getInt() & 0xffffffffL) % 1_000_000L;
         return String.format(java.util.Locale.ROOT, "%03d %03d", n / 1000, n % 1000);
     }
@@ -184,15 +199,17 @@ public final class Secure {
     /**
      * What both sides sign. {@code role}: "buddy" (the companion's ephemeral
      * key is empty then) or "companion". Nonces are the handshake's 64-char
-     * hex strings as their UTF-8 bytes.
+     * hex strings as their UTF-8 bytes. {@code helloHash}: SHA-256 of the
+     * hello answer as it was sent (review net-2 R3): a relay that edits the
+     * hello changes it.
      */
     public static byte[] transcript(String role, String clientNonce, String companionNonce, byte[] clientEph,
             byte[] companionEph, byte[] challenge, String buddyAlg, byte[] buddy, String companionAlg,
-            byte[] companion) {
+            byte[] companion, byte[] helloHash) {
         return parts(LABEL.getBytes(StandardCharsets.UTF_8), role.getBytes(StandardCharsets.UTF_8),
                 clientNonce.getBytes(StandardCharsets.UTF_8), companionNonce.getBytes(StandardCharsets.UTF_8),
                 clientEph, companionEph, challenge, buddyAlg.getBytes(StandardCharsets.UTF_8), buddy,
-                companionAlg.getBytes(StandardCharsets.UTF_8), companion);
+                companionAlg.getBytes(StandardCharsets.UTF_8), companion, helloHash);
     }
 
     private static byte[] parts(byte[]... ps) {
@@ -371,7 +388,7 @@ public final class Secure {
      * @throws Refused {@code unknown_buddy} (nothing pinned, or another key) or {@code auth_failed}
      */
     public static Begun begin(Identity me, Pins pins, String clientNonce, String companionNonce, String buddyAlg,
-            byte[] buddyKey, byte[] clientEph, byte[] challenge, byte[] buddySignature)
+            byte[] buddyKey, byte[] clientEph, byte[] challenge, byte[] buddySignature, byte[] helloHash)
             throws Refused, GeneralSecurityException {
         String[] pinned = pins.buddy();
         // (only the key pinned at pairing: a token, which crosses a plaintext
@@ -385,7 +402,7 @@ public final class Secure {
         }
         byte[] mine = me.publicKey();
         byte[] bmsg = transcript("buddy", clientNonce, companionNonce, clientEph, new byte[0], challenge, buddyAlg,
-                buddyKey, me.alg(), mine);
+                buddyKey, me.alg(), mine, helloHash);
         if (!verifyP256(buddyKey, bmsg, buddySignature)) {
             throw new Refused("auth_failed");
         }
@@ -395,7 +412,7 @@ public final class Secure {
             throw new Refused("auth_failed");
         }
         byte[] cmsg = transcript("companion", clientNonce, companionNonce, clientEph, eph.publicPoint, challenge,
-                buddyAlg, buddyKey, me.alg(), mine);
+                buddyAlg, buddyKey, me.alg(), mine, helloHash);
         byte[][] keys = derive(shared, cmsg);
         return new Begun(hex(eph.publicPoint), hex(me.sign(cmsg)), keys[0], keys[1]);
     }

@@ -46,37 +46,64 @@ public class SecureTest {
         return sb.toString();
     }
 
+    /** protocol/fixtures/secure.json: the shared vector, read from the file buddy's test reads. */
+    @SuppressWarnings("unchecked")
     @Test
     public void theSharedVectorIsBuddys() throws Exception {
+        java.util.Map<String, Object> doc = Wire.fixture("fixtures/secure.json");
         byte[] buddy = point(0x10);
         byte[] comp = point(0x50);
         byte[] ceph = point(0x90);
         byte[] keph = point(0xd0);
         byte[] challenge = seq(0x30, 32);
+        byte[] hello = seq(0x70, 32);
         String cn = rep("0a", 32);
         String sn = rep("0b", 32);
+        byte[] context = (cn + sn).getBytes(StandardCharsets.UTF_8);
         byte[] ones = new byte[32];
         byte[] twos = new byte[32];
         java.util.Arrays.fill(ones, (byte) 1);
         java.util.Arrays.fill(twos, (byte) 2);
-        assertEquals("470 288", Secure.sas("p256", buddy, "p256", comp, ones, twos));
-        byte[] bmsg = Secure.transcript("buddy", cn, sn, ceph, new byte[0], challenge, "p256", buddy, "p256", comp);
-        byte[] cmsg = Secure.transcript("companion", cn, sn, ceph, keph, challenge, "p256", buddy, "p256", comp);
-        assertEquals("300350e8410d68030b01d005bd90fb13fbe3a2a4ebf1164ff5637a2500239b86",
-                Secure.hex(Secure.sha256(bmsg)));
-        assertEquals("2e36ff733c1e1acc4e2d8eeb72a7d748532cc91fa2f03c30170b270529534918",
-                Secure.hex(Secure.sha256(cmsg)));
+        assertEquals(doc.get("pair_commitment"), Secure.hex(Secure.commitment("p256", buddy, ones, context)));
+        assertEquals(doc.get("sas"), Secure.sas("p256", buddy, "p256", comp, ones, twos, context));
+        byte[] bmsg = Secure.transcript("buddy", cn, sn, ceph, new byte[0], challenge, "p256", buddy, "p256", comp,
+                hello);
+        byte[] cmsg = Secure.transcript("companion", cn, sn, ceph, keph, challenge, "p256", buddy, "p256", comp,
+                hello);
+        assertEquals(doc.get("buddy_message_sha256"), Secure.hex(Secure.sha256(bmsg)));
+        assertEquals(doc.get("companion_message_sha256"), Secure.hex(Secure.sha256(cmsg)));
         byte[] shared = new byte[32];
         for (int i = 0; i < 32; i++) {
             shared[i] = (byte) (0xa0 + i);
         }
         byte[][] keys = Secure.derive(shared, cmsg);
-        assertEquals("cf7bbecaf902b5268a80f62a57d5d33a46276c548477775a47e63e1b2b661e92", Secure.hex(keys[0]));
-        assertEquals("e50d97487189850e8fda09a731381c0c724ca130c9b016a8419b069dc7d9de7a", Secure.hex(keys[1]));
-        Secure.Half h = new Secure.Half(keys[0]);
+        assertEquals(doc.get("client_to_companion_key"), Secure.hex(keys[0]));
+        assertEquals(doc.get("companion_to_client_key"), Secure.hex(keys[1]));
         byte[] frame = {0, 0, 0, 3, 1, '{', '}'};
-        assertEquals("0000001404b7f9bfd59ec2caa4f373785da8ecd056846c71", Secure.hex(h.sealFrame(frame)));
-        assertEquals("0000001404f7c2dfb2eadb308d54161b64734ca615e4e557", Secure.hex(h.sealFrame(frame)));
+        Secure.Half c2s = new Secure.Half(keys[0]);
+        java.util.List<Object> want = (java.util.List<Object>) doc.get("sealed_frames_client_to_companion");
+        assertEquals(want.get(0), Secure.hex(c2s.sealFrame(frame)));
+        assertEquals(want.get(1), Secure.hex(c2s.sealFrame(frame)));
+        Secure.Half s2c = new Secure.Half(keys[1]);
+        want = (java.util.List<Object>) doc.get("sealed_frames_companion_to_client");
+        assertEquals(want.get(0), Secure.hex(s2c.sealFrame(frame)));
+        assertEquals(want.get(1), Secure.hex(s2c.sealFrame(frame)));
+    }
+
+    @Test
+    public void theCommitmentAndTheNumberCoverTheWholeTranscript() {
+        byte[] buddy = point(0x10);
+        byte[] comp = point(0x50);
+        byte[] n1 = seq(1, 32);
+        byte[] n2 = seq(2, 32);
+        byte[] ctx = seq(3, 16);
+        String s = Secure.sas("p256", buddy, "p256", comp, n1, n2, ctx);
+        assertEquals(s, Secure.sas("p256", buddy, "p256", comp, n1, n2, ctx));
+        assertFalse(s.equals(Secure.sas("p256", buddy, "p256", comp, n1, n2, seq(4, 16))));
+        assertFalse(s.equals(Secure.sas("p256", buddy, "p256", comp, n2, n1, ctx)));
+        assertFalse(s.equals(Secure.sas("p256", buddy, "p256", point(0x51), n1, n2, ctx)));
+        assertFalse(java.util.Arrays.equals(Secure.commitment("p256", buddy, n1, ctx),
+                Secure.commitment("p256", buddy, n2, ctx)));
     }
 
     @Test
@@ -142,14 +169,15 @@ public class SecureTest {
         String sn = rep("0b", 32);
         Secure.Ephemeral eph = new Secure.Ephemeral();
         byte[] challenge = Secure.random(32);
+        byte[] hello = seq(0x70, 32);
         byte[] bmsg = Secure.transcript("buddy", cn, sn, eph.publicPoint, new byte[0], challenge, "p256", buddyPub,
-                "p256", phonePub);
+                "p256", phonePub, hello);
         byte[] sig = sign(buddy, bmsg);
-        Secure.Begun b = Secure.begin(me, pins, cn, sn, "p256", buddyPub, eph.publicPoint, challenge, sig);
+        Secure.Begun b = Secure.begin(me, pins, cn, sn, "p256", buddyPub, eph.publicPoint, challenge, sig, hello);
         // buddy checks the phone's signature over the whole transcript and derives the same keys
         byte[] companionEph = Secure.unhex(b.companionEph);
         byte[] cmsg = Secure.transcript("companion", cn, sn, eph.publicPoint, companionEph, challenge, "p256",
-                buddyPub, "p256", phonePub);
+                buddyPub, "p256", phonePub, hello);
         assertTrue(Secure.verifyP256(phonePub, cmsg, Secure.unhex(b.signature)));
         byte[][] keys = Secure.derive(eph.agree(companionEph), cmsg);
         assertArrayEquals(keys[0], b.clientToCompanion);
@@ -160,24 +188,31 @@ public class SecureTest {
         KeyPair other = p256();
         byte[] otherPub = Secure.point((ECPublicKey) other.getPublic());
         byte[] omsg = Secure.transcript("buddy", cn, sn, eph.publicPoint, new byte[0], challenge, "p256", otherPub,
-                "p256", phonePub);
+                "p256", phonePub, hello);
         try {
-            Secure.begin(me, pins, cn, sn, "p256", otherPub, eph.publicPoint, challenge, sign(other, omsg));
+            Secure.begin(me, pins, cn, sn, "p256", otherPub, eph.publicPoint, challenge, sign(other, omsg), hello);
             fail("another key was taken");
         } catch (Secure.Refused e) {
             assertEquals("unknown_buddy", e.code);
         }
         // the pinned buddy, but a signature over another session's nonces
         try {
-            Secure.begin(me, pins, cn, rep("0c", 32), "p256", buddyPub, eph.publicPoint, challenge, sig);
+            Secure.begin(me, pins, cn, rep("0c", 32), "p256", buddyPub, eph.publicPoint, challenge, sig, hello);
             fail("a replayed signature was taken");
+        } catch (Secure.Refused e) {
+            assertEquals("auth_failed", e.code);
+        }
+        // the pinned buddy, but a hello that was edited on the way
+        try {
+            Secure.begin(me, pins, cn, sn, "p256", buddyPub, eph.publicPoint, challenge, sig, seq(0x71, 32));
+            fail("an edited hello was taken");
         } catch (Secure.Refused e) {
             assertEquals("auth_failed", e.code);
         }
         // nothing pinned: nobody
         pinned[0] = null;
         try {
-            Secure.begin(me, pins, cn, sn, "p256", buddyPub, eph.publicPoint, challenge, sig);
+            Secure.begin(me, pins, cn, sn, "p256", buddyPub, eph.publicPoint, challenge, sig, hello);
             fail("taken with nothing pinned");
         } catch (Secure.Refused e) {
             assertEquals("unknown_buddy", e.code);

@@ -216,6 +216,8 @@ public final class Session {
     private volatile Secure.Half sealOut;
     private volatile String clientNonceHex = "";
     private volatile String companionNonceHex = "";
+    /** SHA-256 of the hello answer as it was sent. */
+    private volatile byte[] helloHash = new byte[0];
 
     /** A session's number: for the log and to route a send's events back. */
     public final long number = NUMBERS.incrementAndGet();
@@ -435,6 +437,16 @@ public final class Session {
             onPair(id, method, params);
             return;
         }
+        // Once a computer's key is pinned, a session that is not sealed is
+        // served nothing (review net-2 R3.3): the token alone, which a
+        // plaintext adb shows to anyone on the path, opens no door.
+        Secure.Pins pinned = pins;
+        if (openIn == null && pinned != null && pinned.buddy() != null) {
+            log.info("session " + number + ": " + method + " refused: paired phone, session not sealed");
+            reply(id, new RequestException(ErrorCode.DENIED,
+                    "this phone is paired with a computer's key: only its sealed channel is served"));
+            return;
+        }
         Object value;
         try {
             value = Requests.parse(method, params);
@@ -576,7 +588,11 @@ public final class Session {
             expectedProof = Tokens.clientProof(token, companionNonce, hello.clientNonce);
         }
         helloDone = true;
-        reply(id, result);
+        // (the exact text that goes out: the exchange signs its hash, so a
+        // relay that edits the hello breaks it - review net-2 R3)
+        String helloText = Json.write(Json.obj("id", id, "ok", true, "result", result));
+        helloHash = Secure.sha256(helloText.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        outbox.put(single(Frame.json(helloText)), true);
         log.info("session " + number + ": hello done (protocol " + version + ")");
     }
 
@@ -640,7 +656,7 @@ public final class Session {
                 throw RequestException.bad("params", "not hex");
             }
             Secure.Begun b = Secure.begin(me, p, clientNonceHex, companionNonceHex, buddyAlg, buddyKey, clientEph,
-                    challenge, sig);
+                    challenge, sig, helloHash);
             // (the answer goes out in the clear; the writer starts sealing
             // after it, the reader opens from the next frame on)
             List<byte[]> group = new SealSwitch(new Secure.Half(b.companionToClient));
@@ -680,12 +696,31 @@ public final class Session {
                 case "pair.begin": {
                     String alg = params.reqString("buddy_alg", 1, 16);
                     byte[] key = Secure.unhex(params.reqString("buddy_pub", 2, 200));
-                    byte[] nonce = Secure.unhex(params.reqString("nonce", 2, 200));
-                    if (key == null || nonce == null) {
+                    byte[] commit = Secure.unhex(params.reqString("commit", 2, 200));
+                    if (key == null || commit == null) {
                         throw RequestException.bad("params", "not hex");
                     }
-                    String mine = pr.begin(me, alg, key, nonce);
+                    // (a pinned phone is re-paired only over its own sealed
+                    // channel, or after the phone's user forgot the pin on
+                    // the phone itself: a token seen in the clear must not
+                    // be enough to spam the phone with questions or lock the
+                    // real pairing out - review net-2 R7.2)
+                    if (p.buddy() != null && openIn == null) {
+                        throw new RequestException(ErrorCode.DENIED,
+                                "this phone is paired already: forget the pairing on the phone first");
+                    }
+                    String mine = pr.begin(me, alg, key, commit,
+                            (clientNonceHex + companionNonceHex).getBytes(java.nio.charset.StandardCharsets.UTF_8), this);
                     reply(id, Json.obj("alg", me.alg(), "pub", Secure.hex(me.publicKey()), "nonce", mine));
+                    return;
+                }
+                case "pair.reveal": {
+                    byte[] nonce = Secure.unhex(params.reqString("nonce", 2, 200));
+                    if (nonce == null) {
+                        throw RequestException.bad("params", "not hex");
+                    }
+                    pr.reveal(me, nonce, this);
+                    reply(id, Json.obj());
                     return;
                 }
                 case "pair.confirm":
@@ -693,7 +728,7 @@ public final class Session {
                         @Override
                         public void run() {
                             try {
-                                pr.confirm();
+                                pr.confirm(Session.this);
                                 reply(id, Json.obj("paired", true));
                             } catch (Secure.Refused e) {
                                 reply(id, new RequestException(
@@ -705,7 +740,7 @@ public final class Session {
                     });
                     return;
                 case "pair.cancel":
-                    pr.cancel();
+                    pr.cancel(this);
                     reply(id, Json.obj());
                     return;
                 case "pair.forget":

@@ -37,6 +37,9 @@ public final class MainActivity extends Activity {
     static final ShowOptIn SHOW = new ShowOptIn();
 
     private TextView state;
+    private TextView pairState;
+    private Button forgetPair;
+    private boolean forgetArmed;
     private Switch screenSwitch;
     private Switch controlSwitch;
     private Switch clipboardSwitch;
@@ -107,6 +110,34 @@ public final class MainActivity extends Activity {
             state.postDelayed(this::refresh, 500);
         });
         box.addView(listen);
+
+        // the computer's key this phone is paired with (revision 6): shown, and
+        // forgotten here - the way out when the computer's key is lost
+        pairState = new TextView(this);
+        pairState.setPadding(0, pad, 0, pad / 4);
+        box.addView(pairState);
+        forgetPair = new Button(this);
+        forgetPair.setText(R.string.pair_forget);
+        // (taps through an overlay are ignored: tapjacking)
+        forgetPair.setFilterTouchesWhenObscured(true);
+        forgetPair.setOnClickListener(v -> {
+            if (!forgetArmed) {
+                // (a second tap confirms: forgetting is not undone)
+                forgetArmed = true;
+                forgetPair.setText(R.string.pair_forget_sure);
+                forgetPair.postDelayed(() -> {
+                    forgetArmed = false;
+                    forgetPair.setText(R.string.pair_forget);
+                }, 5000);
+                return;
+            }
+            forgetArmed = false;
+            SecureGlue.forget(this);
+            forgetPair.setText(R.string.pair_forget);
+            showPairState();
+        });
+        box.addView(forgetPair);
+        showPairState();
 
         // revision 3: the screen and remote control, each a switch of its
         // own, off unless the user turns it on (nothing else can)
@@ -343,7 +374,15 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
+    /** Says whether a computer's key is pinned, and what to do to pair another. */
+    private void showPairState() {
+        boolean pinned = SecureGlue.pinned(this);
+        pairState.setText(pinned ? R.string.pair_state_paired : R.string.pair_state_none);
+        forgetPair.setEnabled(pinned);
+    }
+
     private void refresh() {
+        showPairState();
         StringBuilder sb = new StringBuilder();
         for (String p : Protocol.PERMISSIONS) {
             sb.append(Perms.has(this, p) ? "[x] " : "[ ] ").append(p).append('\n');

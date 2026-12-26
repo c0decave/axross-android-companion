@@ -60,6 +60,8 @@ public final class PairActivity extends Activity {
         no.setOnClickListener(v -> answer(false));
         Button yes = new Button(this);
         yes.setText(R.string.pair_yes);
+        // (taps through an overlay are ignored: tapjacking)
+        yes.setFilterTouchesWhenObscured(true);
         yes.setOnClickListener(v -> answer(true));
         buttons.addView(no);
         buttons.addView(yes);

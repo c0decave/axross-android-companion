@@ -91,4 +91,8 @@
     <string name="pair_no">They differ</string>
     <string name="pair_none">No pairing is waiting.</string>
     <string name="pair_close">Close</string>
+    <string name="pair_forget">Forget the paired computer</string>
+    <string name="pair_forget_sure">Tap again to forget it</string>
+    <string name="pair_state_paired">This phone is paired with a computer: it serves only that computer\'s encrypted channel. To pair another computer (or after the computer\'s key was lost), forget the pairing here, then pair again from the computer.</string>
+    <string name="pair_state_none">No computer is paired. On a network without encryption, pair it from the computer (Companion tab) to authenticate and encrypt this connection.</string>
 </resources>
