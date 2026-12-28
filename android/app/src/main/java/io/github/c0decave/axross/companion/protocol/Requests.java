@@ -303,6 +303,9 @@ public final class Requests {
                 return hello(p);
             case "auth":
                 return new Auth(hex(p, "proof", Tokens.TOKEN_CHARS));
+            case "relay.enable":
+                // (section 14: the agreement of the sealed adb relay; silence_ms and window are clamped, never refused)
+                return io.github.c0decave.axross.companion.relay.RelayConfig.fromRequest(p);
             case "ping":
             case "status":
             case "subscriptions.list":

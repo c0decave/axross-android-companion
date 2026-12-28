@@ -2258,6 +2258,98 @@
       },
       "expect": "bad_request",
       "field": "text"
+    },
+    {
+      "name": "relay.enable with only the version",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "relay.enable with silence and window",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1,
+        "silence_ms": 20000,
+        "window": 65536
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "relay.enable with values to clamp (not refused)",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1,
+        "silence_ms": 1,
+        "window": 1
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "relay.enable with huge values to clamp (not refused)",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1,
+        "silence_ms": 2147483647,
+        "window": 2147483647
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "relay.enable without ver",
+      "method": "relay.enable",
+      "params": {},
+      "expect": "bad_request",
+      "field": "ver"
+    },
+    {
+      "name": "relay.enable with another ver",
+      "method": "relay.enable",
+      "params": {
+        "ver": 2
+      },
+      "expect": "bad_request",
+      "field": "ver"
+    },
+    {
+      "name": "relay.enable with ver 0",
+      "method": "relay.enable",
+      "params": {
+        "ver": 0
+      },
+      "expect": "bad_request",
+      "field": "ver"
+    },
+    {
+      "name": "relay.enable with ver as text",
+      "method": "relay.enable",
+      "params": {
+        "ver": "1"
+      },
+      "expect": "bad_request",
+      "field": "ver"
+    },
+    {
+      "name": "relay.enable with window as text",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1,
+        "window": "big"
+      },
+      "expect": "bad_request",
+      "field": "window"
+    },
+    {
+      "name": "relay.enable with a negative silence",
+      "method": "relay.enable",
+      "params": {
+        "ver": 1,
+        "silence_ms": -1
+      },
+      "expect": "bad_request",
+      "field": "silence_ms"
     }
   ]
 }

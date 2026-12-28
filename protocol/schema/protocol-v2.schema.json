@@ -441,6 +441,14 @@
    "result": {
     "$ref": "#/$defs/thread.open.result"
    }
+  },
+  "relay.enable": {
+   "params": {
+    "$ref": "#/$defs/relay.enable.params"
+   },
+   "result": {
+    "$ref": "#/$defs/relay.enable.result"
+   }
   }
  },
  "x-events": {
@@ -4342,6 +4350,68 @@
    },
    "required": [
     "thread_id"
+   ]
+  },
+  "relay.enable.params": {
+   "type": "object",
+   "properties": {
+    "ver": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "silence_ms": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    },
+    "window": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    }
+   },
+   "required": [
+    "ver"
+   ]
+  },
+  "relay.enable.result": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "ver": {
+     "const": 1
+    },
+    "max_streams": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16
+    },
+    "frame_max": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16384
+    },
+    "silence_ms": {
+     "type": "integer",
+     "minimum": 10000,
+     "maximum": 120000
+    },
+    "window": {
+     "type": "integer",
+     "minimum": 16384,
+     "maximum": 1048576
+    }
+   },
+   "required": [
+    "ok",
+    "ver",
+    "max_streams",
+    "frame_max",
+    "silence_ms",
+    "window"
    ]
   }
  }

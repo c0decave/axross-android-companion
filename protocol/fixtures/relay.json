@@ -818,7 +818,7 @@
     },
     {
       "name": "late_frames_after_a_phone_reset_tiny",
-      "description": "The same in the smallest frames: 63 frames of one byte (cost 256 each) are what is left of 16384 - 256, the 64th does not fit.",
+      "description": "The same in the smallest frames, with a window of 65536: 255 frames of one byte (cost 256 each) are what is left of 65536 - 256, the 256th does not fit. (More frames than any count limit of a few dozen.)",
       "steps": [
         {
           "adbd": "fail_write"
@@ -831,7 +831,7 @@
             "type": "OPENED",
             "sid": 1,
             "first": "AUTH",
-            "credit": 16384
+            "credit": 65536
           }
         },
         {
@@ -846,13 +846,16 @@
         },
         {
           "in": "03000178",
-          "repeat": 63
+          "repeat": 255
         },
         {
           "in": "03000178",
           "expect": "protocol_error"
         }
-      ]
+      ],
+      "config": {
+        "window": 65536
+      }
     },
     {
       "name": "late_credit_after_a_reset_is_bounded_by_what_was_sent",
