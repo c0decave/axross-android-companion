@@ -78,6 +78,14 @@ public final class Session {
 
         /** The session has ended. */
         void closed(Session session);
+
+        /**
+         * The sealed adb relay (revision 6, section 14), or null: this handler has none, and
+         * {@code relay.enable} is an unknown method.
+         */
+        default io.github.c0decave.axross.companion.relay.RelayHub relay() {
+            return null;
+        }
     }
 
     /** Log lines: fixed texts, method names and codes only - never data. */
@@ -212,6 +220,9 @@ public final class Session {
 
     /** The reader's key once the session is sealed (read by the reader thread only). */
     private volatile Secure.Half openIn;
+    /** The sealed adb relay of this session (relay.enable), or null. */
+    private volatile io.github.c0decave.axross.companion.relay.RelayMux relayMux;
+    private volatile io.github.c0decave.axross.companion.relay.RelayHub relayHub;
     /** The writer's: set by the writer thread after the answer to secure.begin went out. */
     private volatile Secure.Half sealOut;
     private volatile String clientNonceHex = "";
@@ -347,9 +358,18 @@ public final class Session {
             Frame frame;
             while (!closed && (frame = readFrame(in)) != null) {
                 if (frame.kind == Frame.KIND_RELAY) {
-                    // (M2 hands it to the relay of a session that did relay.enable; until then
-                    // and on any other session it is a broken stream, docs/PROTOCOL.md section 14)
-                    throw new ProtocolException("relay frame without relay.enable");
+                    // (only a session that did relay.enable has a relay; on any other it is a broken
+                    // stream, docs/PROTOCOL.md section 14. onFrame never blocks on a pipe)
+                    io.github.c0decave.axross.companion.relay.RelayMux mux = relayMux;
+                    if (mux == null) {
+                        throw new ProtocolException("relay frame without relay.enable");
+                    }
+                    try {
+                        mux.onFrame(frame.payload);
+                    } catch (io.github.c0decave.axross.companion.relay.RelayError e) {
+                        throw new ProtocolException("relay: " + e.getMessage());
+                    }
+                    continue;
                 }
                 if (frame.kind == Frame.KIND_BLOB) {
                     blobs.add(frame);
@@ -446,10 +466,18 @@ public final class Session {
         // served nothing (review net-2 R3.3): the token alone, which a
         // plaintext adb shows to anyone on the path, opens no door.
         Secure.Pins pinned = pins;
-        if (openIn == null && pinned != null && pinned.buddy() != null) {
+        // (relay.enable answers "denied" itself, in the order section 14 gives)
+        if (openIn == null && pinned != null && pinned.buddy() != null && !"relay.enable".equals(method)) {
             log.info("session " + number + ": " + method + " refused: paired phone, session not sealed");
             reply(id, new RequestException(ErrorCode.DENIED,
                     "this phone is paired with a computer's key: only its sealed channel is served"));
+            return;
+        }
+        // (one job per session: a relay session serves ping and relay.* and nothing else - the
+        // phone's data is not reachable through the session that carries adb)
+        if (relayMux != null && !"ping".equals(method) && !method.startsWith("relay.")) {
+            log.info("session " + number + ": " + method + " refused: a relay session");
+            reply(id, new RequestException(ErrorCode.DENIED, "this session carries the adb relay and serves nothing else"));
             return;
         }
         Object value;
@@ -480,6 +508,9 @@ public final class Session {
             case "unsubscribe":
                 subscribed.removeAll(((Requests.Events) value).events);
                 reply(id, Json.obj("events", subscriptions()));
+                return;
+            case "relay.enable":
+                onRelayEnable(id, params);
                 return;
             default:
                 break;
@@ -583,6 +614,12 @@ public final class Session {
             Object caps = result.get("capabilities");
             if (caps instanceof List) {
                 ((List<Object>) caps).add(Secure.CAPABILITY);
+                // (the relay is offered only while the phone's user has the switch on: a computer
+                // that finds no "relay" here asks the user to turn it on, optins.relay says it is off)
+                io.github.c0decave.axross.companion.relay.RelayHub hub = handler.relay();
+                if (hub != null && hub.switchOn()) {
+                    ((List<Object>) caps).add("relay");
+                }
             }
             result.put("identity", Json.obj("alg", me.alg(), "pub", Secure.hex(me.publicKey())));
         }
@@ -632,6 +669,49 @@ public final class Session {
         } catch (RuntimeException e) {
             log.warn("session " + number + ": authenticated handler failed");
         }
+    }
+
+    /**
+     * relay.enable (revision 6, section 14): this sealed session becomes the carrier of the adb relay. On the
+     * reader thread, like secure.begin: the answer is queued before the relay's writer starts, and the next
+     * frame the reader takes is the relay's first.
+     */
+    private void onRelayEnable(long id, Params params) {
+        io.github.c0decave.axross.companion.relay.RelayHub hub = handler.relay();
+        if (hub == null) {
+            reply(id, new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method"));
+            return;
+        }
+        try {
+            io.github.c0decave.axross.companion.relay.RelayConfig config = hub.prepare(this, params, openIn != null);
+            reply(id, config.toResult());
+            log.info("session " + number + ": relay.enable done");
+            hub.start(this);
+        } catch (RequestException e) {
+            log.info("session " + number + ": relay.enable -> " + e.code);
+            reply(id, e);
+        }
+    }
+
+    /** The relay's hub and multiplexer of this session (set by {@code relay.enable}). */
+    public void attachRelay(io.github.c0decave.axross.companion.relay.RelayHub hub,
+            io.github.c0decave.axross.companion.relay.RelayMux mux) {
+        relayHub = hub;
+        relayMux = mux;
+    }
+
+    /** This session is a relay (relay.enable was answered with yes). */
+    public boolean isRelay() {
+        return relayMux != null;
+    }
+
+    /**
+     * One relay frame to the computer: returns once the session's writer has written it (so the relay never
+     * queues frames behind the sink: its control frames and PINGs are not stuck behind data). False when the
+     * session is over or too slow.
+     */
+    public boolean sendRelay(byte[] relayFrame) {
+        return outbox.putWritten(single(Frame.relay(relayFrame)));
     }
 
     /**
@@ -865,6 +945,11 @@ public final class Session {
                 ? Frame.json(Json.write(Json.obj("event", "session.closing", "data", Json.obj("reason", reason))))
                 : null;
         outbox.finish(last);
+        io.github.c0decave.axross.companion.relay.RelayHub hub = relayHub;
+        if (hub != null) {
+            // (every relay stream is reset toward adbd: a computer that sees the carrier end sees no clean end)
+            hub.sessionClosed(this);
+        }
         // (if the writer does not get the rest out within two seconds, the
         // connection is closed under it)
         try {
@@ -978,6 +1063,42 @@ public final class Session {
             return false;
         }
 
+        /**
+         * Queues the group and waits until the writer has written it (the relay's one frame in flight).
+         * False when the session ended first, or the client reads nothing (then the session is closed).
+         */
+        boolean putWritten(List<byte[]> frames) {
+            WrittenGroup group = new WrittenGroup(frames);
+            if (!put(group, true)) {
+                return false;
+            }
+            boolean slow = false;
+            synchronized (this) {
+                long deadline = System.nanoTime() / 1_000_000L + Protocol.SLOW_READER_MS;
+                while (!group.written && !finished) {
+                    long left = deadline - System.nanoTime() / 1_000_000L;
+                    if (left <= 0) {
+                        slow = true;
+                        break;
+                    }
+                    try {
+                        wait(left);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return false;
+                    }
+                }
+                if (group.written) {
+                    return true;
+                }
+            }
+            if (slow) {
+                close("slow_reader", false);
+                transport.close();
+            }
+            return false;
+        }
+
         /** No more frames after {@code last} (may be null); the writer closes the connection. */
         synchronized void finish(byte[] last) {
             if (last != null && !finished) {
@@ -1017,6 +1138,9 @@ public final class Session {
                     }
                     synchronized (this) {
                         queue.pollFirst();
+                        if (group instanceof WrittenGroup) {
+                            ((WrittenGroup) group).written = true;
+                        }
                         queued -= size;
                         if (group instanceof MediaGroup) {
                             mediaQueued--;
@@ -1041,6 +1165,17 @@ public final class Session {
                     close(null, false);
                 }
             }
+        }
+    }
+
+    /** Frames whose producer waits until they are written (the relay's). */
+    private static final class WrittenGroup extends ArrayList<byte[]> {
+        private static final long serialVersionUID = 1L;
+        /** Set by the writer, under the outbox's monitor. */
+        boolean written;
+
+        WrittenGroup(List<byte[]> frames) {
+            super(frames);
         }
     }
 
