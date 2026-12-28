@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sign an axross-android-companion release's SHA256SUMS on the maintainer's machine.
 
-The companion has no internet permission and never updates itself:
+The companion never updates itself (its INTERNET permission is for a connect
+to 127.0.0.1 only):
 axross-android-buddy and axross fetch a new release on the computer and
 install it over ADB. They trust a release's files by its ``SHA256SUMS``,
 and that by ``SHA256SUMS.sig``: the raw 64-byte Ed25519 signature of its

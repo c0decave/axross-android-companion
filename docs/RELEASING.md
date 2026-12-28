@@ -69,7 +69,7 @@ python3 scripts/sign_release.py self-test                                  # nee
    characters at most; `scripts/check_pins.py` checks it is there), tag
    `vX.Y.Z` and push the tag.
 2. **CI draft**: `release.yml` runs the whole CI, then:
-   - builds, signs and verifies the APK (and that it asks for no network permission);
+   - builds, signs and verifies the APK (and that it asks for no network permission but INTERNET, which is held to the relay's loopback connect);
    - builds the three helpers' jars (`scripts/ci/build_helper.sh`), each twice from clean, the same bytes;
    - writes `SHA256SUMS` over the APK and the three jars only, first line
      `# axross-android-companion X.Y.Z` (its only comment; the buddy and axross

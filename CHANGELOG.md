@@ -5,6 +5,8 @@
 The sealed adb relay, protocol and connector (milestone 1; no service glue yet,
 the app does not use it and asks for no INTERNET until it does).
 
+Fix round 1 of the review of milestone 1.
+
 - **`relay/`: the relay protocol on the sealed channel** (docs/PROTOCOL.md, section
   14): frames OPEN, OPENED, DATA, CREDIT, FIN, RST, PING, PONG as inner kind 0x10
   (only inside SEALED); up to 4 streams with per-stream credit windows (16 KiB to
@@ -23,6 +25,35 @@ the app does not use it and asks for no INTERNET until it does).
   protect (adbd's plaintext port on a PAN, hotspot, Android 10 and older; the
   first install).
 - `SecureTest` compiles again (the test's own helper was shadowed).
+- **The memory bound holds against a peer that does not play fair.** A `CREDIT` may
+  return only what its receiver already put on the wire (a peer that did not read its
+  TCP could make the phone queue 2.6 MiB against a 64 KiB window); a DATA frame costs
+  at least 256 of the credit (a 1-byte frame cost about 30 times its payload in memory)
+  and the session counts what it holds; OPEN/OPENED credit is at least 256 and the
+  phone never sends beyond the credit it holds.
+- **An honest peer no longer ends the session after a reset.** The late frames
+  tolerated after an RST are bounded by bytes (the window granted and not used), not
+  by 64 frames (3000-byte frames under a 256 KiB window died at the 65th); ended
+  streams are kept their 10 s.
+- **adb's reconnect retries cannot lock themselves out.** The OPEN rate counts pipes
+  established (10 in 10 s) and, apart and leniently, attempts (40 in 10 s); the
+  refusal says when to retry. The adb check has one 5 s deadline for the whole
+  accept, and looks at the shape of AUTH and STLS and refuses an echo of our own CNXN.
+- **Stale "no network" texts** (store descriptions, SECURITY, RELEASING, BUILDING,
+  manifest comments, release scripts) now say what is true once INTERNET lands:
+  loopback only, one connect. `verify_release.sh` no longer fails the release on
+  INTERNET itself. The plaintext-5555 note says that while `adb tcpip` is on any host
+  that can route to the phone reaches it, on every Android version; and a local app
+  that speaks adb's first word passes the adb check (a known limit, written down).
+- **`check_loopback_only.py`** also catches reflection by computed name, class
+  loaders, `java.lang.invoke`, child processes, media data sources, native code
+  (also files, jniLibs, a native Gradle build, `lib/` in the APK), every source set
+  and Kotlin files, and a fully qualified `java.net` name in the connector; its claim
+  is now "a check against accidents and review slips".
+- **Contract for buddy:** control characters in an RST text are exactly C0, DEL and C1;
+  `relay.enable` is in the schema and the request fixtures with its errors;
+  `relay.json` has 21 scripts for the stateful rules (replayed by `RelayScriptTest`
+  and by `check_protocol.py`).
 
 Fixes of the review of 2026-12-14.
 

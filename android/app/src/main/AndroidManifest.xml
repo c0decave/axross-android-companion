@@ -3,10 +3,12 @@
 
     <!-- What the app may do: read and send SMS, read MMS (READ_SMS), hear of
          new ones, read contacts, list the SIMs (READ_PHONE_STATE), show its
-         notification, run its service. No INTERNET, no network state, no
-         storage: nothing leaves the phone but through the ADB socket
-         (docs/SECURITY.md). scripts/ci/check_manifest.py fails the build if
-         that changes. -->
+         notification, run its service. No network state, no storage, and
+         INTERNET only once the sealed adb relay ships, for its one connect to
+         127.0.0.1 (docs/SECURITY.md, "Network: loopback only"): until then
+         nothing leaves the phone but through the ADB socket. The checks
+         scripts/ci/check_manifest.py and check_loopback_only.py fail the
+         build if that changes. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
@@ -24,7 +26,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Revision 3: the screen stream's service (only after the user's
          MediaProjection consent, and only with the "screen" switch on). Still
-         no network: frames leave the phone only through the ADB socket. -->
+         no network of its own: frames leave the phone only through the ADB socket. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Review 4: the screen kept on while a computer session asks for it
          (the "keep_awake" switch); released when the session ends. -->
@@ -189,7 +191,7 @@
                  whoever reviews the app) -->
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Answers the computer its user attached over USB debugging (ADB) through a local socket, for as long as that computer is attached; no network" />
+                android:value="Answers the computer its user attached over USB debugging (ADB) through a local socket, for as long as that computer is attached; its only network use is a connect to the phone itself (127.0.0.1) for the sealed adb relay" />
         </service>
 
         <!-- The companion's own send results (its PendingIntents): from the

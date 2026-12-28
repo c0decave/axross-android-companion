@@ -1,8 +1,8 @@
 # The public halves of the keys that sign axross-android-companion's
 # releases (SHA256SUMS.sig, Ed25519 over the release's SHA256SUMS): one
 # base64 key per line, a comment after it. axross-android-buddy and axross
-# deliver companion updates from the computer (the companion has no
-# internet permission) and check a release against the same key.
+# deliver companion updates from the computer (the companion never
+# updates itself) and check a release against the same key.
 # scripts/sign_release.py refuses to sign with a key not listed here;
 # `scripts/sign_release.py verify SHA256SUMS` checks a release against
 # them; release.yml refuses to build a release while none is listed.

@@ -41,7 +41,7 @@ bash scripts/smoke_test.sh android/app/build/outputs/apk/debug/app-debug.apk   #
 | Job | What it checks |
 |---|---|
 | checks | `scripts/check_pins.py` (every action pinned by commit SHA, exact Gradle versions, no library in the app), `scripts/ci/check_protocol.py`, `scripts/ci/check_manifest.py` |
-| build | `scripts/ci/build.sh`: JVM unit tests (app and helpers), debug APK, the release APK built twice and compared, each helper's jar built twice and compared, lint (reported), the APK's permissions (`aapt2 dump permissions`: no INTERNET) and merged manifest, the helpers' classes in the APK never called by the app |
+| build | `scripts/ci/build.sh`: JVM unit tests (app and helpers), debug APK, the release APK built twice and compared, each helper's jar built twice and compared, lint (reported), the APK's permissions (`aapt2 dump permissions`: no network permission but INTERNET, held to loopback by `check_loopback_only.py`) and merged manifest, the helpers' classes in the APK never called by the app |
 | smoke | `scripts/smoke_test.sh` in emulators: Android 14 must pass, Android 8.0 is run and reported |
 
 ## The smoke test

@@ -12,7 +12,7 @@ What it gives the computer:
 
 Privacy and safety:
 
-* No network at all: the app has no INTERNET permission. Nothing leaves the phone but through the ADB connection you allowed.
+* Nothing goes online: the app talks to no server and opens no listening port. Its one network permission, INTERNET, is for one thing: a connect to the phone's own 127.0.0.1 (the sealed adb relay), which the code and CI hold to. Everything else leaves the phone only through the ADB connection you allowed.
 * Only ADB can talk to it: a local socket for the ADB shell only, and a token handshake on both ends.
 * No message text, number or name is logged.
 * Small and auditable: Java only, no library in the APK, no tracking, no ads.

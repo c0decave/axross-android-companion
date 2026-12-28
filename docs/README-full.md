@@ -86,7 +86,7 @@ The table and the details: [INSTALL.md](INSTALL.md#permissions).
 
 Full rules and where each is enforced: [SECURITY.md](SECURITY.md).
 
-- **Network: loopback only**: no server, no listening socket; the only socket is one connect to 127.0.0.1 (the sealed adb relay's, needing INTERNET once it ships). `scripts/ci/check_loopback_only.py` checks the code, the manifest check and the built APK's permissions the rest; docs/SECURITY.md says what that does and does not protect.
+- **Network: loopback only**: no server, no listening network socket (the abstract local socket for ADB is not one); the only network socket is one connect to 127.0.0.1 (the sealed adb relay's, needing INTERNET once it ships). `scripts/ci/check_loopback_only.py` checks the code, the manifest check and the built APK's permissions the rest; docs/SECURITY.md says what that does and does not protect.
 - **Only ADB**: an abstract socket that serves only uid 2000 (shell/adbd) and 0 (root).
 - **Exported only where needed**: the launcher (takes no token); the service,
   its start activity and the shell's other activities (guarded by DUMP, which

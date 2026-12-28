@@ -74,7 +74,7 @@ Android classes only read and write the phone's data.
 connectedDevice would describe a computer on USB best, but on Android 14+
 it requires one of Bluetooth, USB device/accessory, network-state or
 NFC/UWB permissions, none of which an ADB link gives (and the app wants no
-network permission). dataSync has no prerequisite, and was the type up to
+network-state permission). dataSync has no prerequisite, and was the type up to
 0.4.1 - but Android 15+ ends a dataSync service after six hours in any 24
 (counted while the app is not in front), which a computer attached for a
 working day reaches: `onTimeout` closed the sessions (`session.closing`,

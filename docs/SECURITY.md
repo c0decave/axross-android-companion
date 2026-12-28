@@ -5,29 +5,49 @@ each is enforced.
 
 ## Who can talk to it
 
-- **Network: loopback only.** The app opens no listening socket and talks to no
+- **Network: loopback only.** The app opens no listening network socket (its abstract local
+  socket, below, is not one) and talks to no
   server. The one exception is the sealed adb relay (docs/PROTOCOL.md, section
   14): when a paired computer asks for it, and the user's switch for it is on, the
   companion makes **one TCP connect to 127.0.0.1** (the phone's own adbd), after
   checking that the port speaks adb. That is why the app asks for INTERNET once the
   relay ships, and for nothing else of the network: no network state, no Wi-Fi
-  state, no storage. The rule is held to the code, not to a promise:
-  `scripts/ci/check_loopback_only.py` fails the build when any class but
-  `relay/LoopbackConnector` names a network API (`java.net`, `javax.net`, an
-  HTTP client, a WebView, a connectivity or Wi-Fi manager, ...), when that class
-  does more than one connect, uses any address but the bytes 127.0.0.1 or looks up a
-  name, and when the built APK asks for a network permission but INTERNET; the
-  manifest check (`scripts/ci/check_manifest.py`) keeps the rest of the list exact.
+  state, no storage. Android does not let an app hold INTERNET for one address, so
+  the limit is kept by the code and by CI, as a check against accidents and review
+  slips and not as a proof: `scripts/ci/check_loopback_only.py` fails the build when
+  any class but `relay/LoopbackConnector` names a network API (`java.net`,
+  `javax.net`, an HTTP client, a WebView, a connectivity or Wi-Fi manager, ...) or
+  reaches one without naming it (reflection by computed name, a class loader, a
+  child process, a media player's URL source, native code), when that class does
+  more than one connect, uses any address but the bytes 127.0.0.1 or looks up a
+  name, and when the built APK asks for a network permission but INTERNET or holds
+  native libraries; the manifest check (`scripts/ci/check_manifest.py`) keeps the
+  rest of the list exact. What does not rest on a pattern: the manifest, and review
+  of the one connector.
   Until the relay's service is wired in (this source tree has its protocol and
   connector, not yet their use) the manifest asks for no INTERNET at all.
-- **What the relay does not protect.** adbd's own listener (`adb tcpip`, 5555) is
-  plaintext and reachable by every host on that network (a PAN, a hotspot, Android 10
-  and older; with Wireless debugging it is TLS): the relay carries the computer's
-  traffic through the sealed channel, it does not close that port. Anyone who reaches
-  it needs the computer's adb key (the phone asks the user about an unknown one). The
-  first install and start of the companion over an unprotected adb connection cannot be
-  protected by anything on that connection: only a cable, or an install on the phone
-  itself, is trusted.
+- **What the relay does not protect.** adbd's own listener is **plaintext and not
+  closed by the relay**. While `adb tcpip` is on (port 5555, until the phone reboots),
+  adbd listens on every interface, on every Android version: any host that can route
+  to the phone, the ordinary Wi-Fi LAN included, can reach it. It needs the computer's
+  adb key and the user's approval prompt on the phone (a host on the LAN can make that
+  prompt appear again and again), but what crosses it is not encrypted. The relay
+  carries the computer's traffic through the sealed channel; it does not close that
+  port, and the user decides to (`adb usb`, or a reboot). Wireless debugging's port
+  is TLS. The first install and start of the companion over an unprotected adb
+  connection cannot be protected by anything on that connection: only a cable (USB),
+  or an install on the phone itself, is trusted.
+- **What the adb check does not prove.** The check before a pipe is made reads the
+  shape of adb's first word (CNXN, AUTH as a token request, STLS) and refuses our own
+  header read back; it cannot prove that adbd answered. An app on the same phone that
+  listens on a port from 1024 up and writes such a header passes it, and the computer
+  would then talk to that app (for an AUTH, it would sign the app's token: a signature
+  oracle for adbd's authentication, so the app could ask adbd for what the computer's
+  key may do). The gate limits what a stolen buddy key can reach (not a proxy to any
+  local service); it does not say who answers. A phone with such an app is a
+  compromised phone, as the design says. What lowers the risk: the computer names the
+  Wireless debugging port (random, TLS) rather than 5555 where it can, and after
+  `adb tcpip` checks over the carrier that the port answers before it names it.
 - **Updates come from the computer.** The companion never fetches an
   update: axross-android-buddy and axross download a release on the
   computer, check `SHA256SUMS.sig` (Ed25519, the companion release key
@@ -102,7 +122,7 @@ each is enforced.
   notification with "Turn off".
 - **Only the authenticated session.** Pictures go to the one session that
   started the stream (after hello, auth and the peer check), never to
-  another app; still no network permission. The accessibility service
+  another app; still no network permission of its own (INTERNET is the relay's loopback connect, above). The accessibility service
   listens to no events and reads no screen content; it looks only at the
   focused input field to write into it, and never reads a password field.
 - **Bounded.** At most 6 pictures (8 MiB) queued per session, then dropped;

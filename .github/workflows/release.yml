@@ -9,7 +9,9 @@
 # CHANGELOG's notes for that version. Nothing is built
 # before the checks, the tests and the emulator's smoke test (ci.yml) pass.
 #
-# The companion has no internet permission: axross-android-buddy and axross
+# The companion does not update itself and has no internet use of its own
+# (its INTERNET permission is for the relay's connect to 127.0.0.1 only):
+# axross-android-buddy and axross
 # deliver its updates from the computer and trust a release by its
 # SHA256SUMS signed with the companion release key (SHA256SUMS.sig,
 # Ed25519). That key is never here: the maintainer signs the draft's
