@@ -6,8 +6,9 @@
 Default: the source manifest. In CI also the merged one the build made
 (what is in the APK). Rules:
 
-- the permissions asked for are exactly the list below: no INTERNET, no
-  network state, no storage;
+- the permissions asked for are exactly the list below (INTERNET too once
+  the relay ships: allowed, not required, and held to loopback by
+  scripts/ci/check_loopback_only.py), no network state, no storage;
 - the components that are exported are exactly the list below, each with
   the permission that guards it (or none, for the launcher and the compose
   screen); every other component says exported="false";
@@ -45,6 +46,10 @@ PERMISSIONS = {
     # review 4: the screen kept on for a computer session (its own switch)
     "android.permission.WAKE_LOCK",
 }
+# allowed, not required: the sealed relay's one connect to 127.0.0.1
+# (docs/SECURITY.md, "Network: loopback only"; the code is held to it by
+# scripts/ci/check_loopback_only.py)
+OPTIONAL_PERMISSIONS = {"android.permission.INTERNET"}
 # component -> the permission a caller needs (None: anyone, on purpose)
 EXPORTED = {
     "MainActivity": None,
@@ -77,7 +82,7 @@ def check(path, problems, source):
     root = ET.parse(path).getroot()
     where = str(path)
     asked = {e.get(A + "name") for e in root.iter("uses-permission")} | {e.get(A + "name") for e in root.iter("uses-permission-sdk-23")}
-    for p in sorted(asked - PERMISSIONS):
+    for p in sorted(asked - PERMISSIONS - OPTIONAL_PERMISSIONS):
         problems.append(f"{where}: asks for {p}, which is not on the list")
     for p in sorted(PERMISSIONS - asked):
         problems.append(f"{where}: does not ask for {p}")

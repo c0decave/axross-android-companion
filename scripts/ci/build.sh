@@ -11,7 +11,8 @@
 # - each helper's jar, built twice from clean and compared
 #   (scripts/ci/build_helper.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
-# - the APK: its contents, its permissions (no network) and the merged
+# - the APK: its contents, its permissions (network: INTERNET at most, for the
+#   loopback-only relay: scripts/ci/check_loopback_only.py) and the merged
 #   manifest's rules (scripts/ci/check_manifest.py); the ADB helpers'
 #   classes in its dex and never called by the app
 #   (scripts/ci/check_helpers_in_apk.py, docs/HELPERS-IN-APK.md);
@@ -91,6 +92,9 @@ fi
 python3 -I scripts/ci/test_sign_release.py
 # the helpers' dex check against crafted dex files (what d8 never writes)
 python3 -I scripts/ci/test_dexrefs.py
+# the loopback-only rule's check against crafted sources, then the real ones
+python3 -I scripts/ci/test_loopback_only.py
+python3 -I scripts/ci/check_loopback_only.py
 gradle_run tests 1 testDebugUnitTest
 # The release APK, deterministically (docs/HELPERS-IN-APK.md,
 # "Reproducible"): unsigned (no key in CI), built twice from clean - the
@@ -179,8 +183,12 @@ unzip -l "$APK"
 sha256sum "$APK"
 AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 "$AAPT2" dump permissions "$APK" | tee "$RUNNER_TEMP/permissions.txt"
-if grep -q -E 'INTERNET|NETWORK_STATE' "$RUNNER_TEMP/permissions.txt"; then
-    annotate error "permissions" "the APK asks for network access"
+# Network: the app opens no socket but one connect to 127.0.0.1 (the sealed
+# relay, relay/LoopbackConnector.java): no network API anywhere else in the
+# code, no network permission but INTERNET (docs/SECURITY.md, "Network:
+# loopback only").
+if ! python3 -I scripts/ci/check_loopback_only.py --permissions "$RUNNER_TEMP/permissions.txt"; then
+    annotate error "network" "the app's network rule (loopback only) is broken: see the log"
     exit 1
 fi
 MERGED=$(find android/app/build/intermediates -path '*debug*' -name AndroidManifest.xml -path '*merged_manifest*' -print -quit)
