@@ -74,10 +74,23 @@ public final class Notes {
 
     /** The service's notification: waiting, or connected (with the client's name). */
     static Notification service(Context c, int sessions, String client) {
+        return service(c, sessions, client, 0, 0, "");
+    }
+
+    /**
+     * The same while the sealed adb relay may run: {@code relays} relay sessions, {@code streams} adb
+     * connections open in them, {@code computer} the paired computer (its key's fingerprint: the phone
+     * knows no name). With Stop (every relay ends, cleanly) and Turn off (the switch).
+     */
+    static Notification service(Context c, int sessions, String client, int relays, int streams, String computer) {
         String title = sessions > 0 ? c.getString(R.string.note_connected) : c.getString(R.string.note_waiting);
         String text = sessions > 0
                 ? c.getResources().getQuantityString(R.plurals.note_sessions, sessions, sessions, client)
                 : c.getString(R.string.note_waiting_text);
+        if (relays > 0) {
+            title = c.getString(R.string.note_relay_title, computer);
+            text = c.getResources().getQuantityString(R.plurals.note_relay_text, streams, streams);
+        }
         if (OptIns.on(c, OptIns.CLIPBOARD)) {
             // revision 3: visible while the computer may set the clipboard
             text = text + " · " + c.getString(R.string.note_clipboard_on);
@@ -91,6 +104,14 @@ public final class Notes {
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(openApp(c));
+        if (relays > 0) {
+            PendingIntent stop = PendingIntent.getBroadcast(c, 13, RelayStopReceiver.intent(c),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            PendingIntent off = PendingIntent.getBroadcast(c, 14, OptOutReceiver.intent(c, OptIns.RELAY),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            b.addAction(new Notification.Action.Builder(null, c.getString(R.string.relay_stop), stop).build());
+            b.addAction(new Notification.Action.Builder(null, c.getString(R.string.turn_off), off).build());
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }

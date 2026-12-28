@@ -68,6 +68,7 @@ public final class CompanionService extends Service {
     private ExecutorService workers;
     private ScheduledExecutorService timers;
     private Backend backend;
+    private RelayGlue relay;
     private LocalServerSocket server;
     private Thread acceptor;
     private volatile boolean stopping;
@@ -91,6 +92,15 @@ public final class CompanionService extends Service {
         return timers;
     }
 
+    ExecutorService workers() {
+        return workers;
+    }
+
+    /** The sealed adb relay's glue (hub, wake lock, notification state). */
+    RelayGlue relay() {
+        return relay;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -105,6 +115,7 @@ public final class CompanionService extends Service {
         // (the authenticated channel: this phone's key, the pinned computer)
         // (on a thread of its own: the Keystore makes a key slowly on some phones - an ANR on the first start)
         new Thread(() -> SecureGlue.install(this), "axross-companion-key").start();
+        relay = new RelayGlue(this);
         backend = new Backend(this);
         running = this;
         backend.start();
@@ -150,7 +161,7 @@ public final class CompanionService extends Service {
      * also when the service runs already.
      */
     private boolean goForeground() {
-        Notification n = Notes.service(this, openSessions(), clientName());
+        Notification n = notification();
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 // (no daily time limit: see the class's note)
@@ -280,11 +291,18 @@ public final class CompanionService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
             try {
-                nm.notify(Notes.ID_SERVICE, Notes.service(this, openSessions(), clientName()));
+                nm.notify(Notes.ID_SERVICE, notification());
             } catch (SecurityException e) {
                 // (no POST_NOTIFICATIONS: the service's notification is not shown)
             }
         }
+    }
+
+    private Notification notification() {
+        RelayGlue r = relay;
+        int relays = r == null ? 0 : r.relaySessions();
+        return Notes.service(this, openSessions(), clientName(), relays, r == null ? 0 : r.streams(),
+                relays > 0 ? SecureGlue.computerLabel(this) : "");
     }
 
     private int openSessions() {
@@ -336,15 +354,33 @@ public final class CompanionService extends Service {
     @Override
     public void onTimeout(int startId, int fgsType) {
         L.w("Android ended the service's time (a foreground service time limit)");
-        closeAll("fgs_timeout");
+        closeAllCleanly("fgs_timeout");
         stopSelf();
     }
 
     /** Android 14 calls this one for short services only; handled the same. */
     @Override
     public void onTimeout(int startId) {
-        closeAll("fgs_timeout");
+        closeAllCleanly("fgs_timeout");
         stopSelf();
+    }
+
+    /**
+     * Every session ends; a relay's streams first get RST `shutdown`, so that the computer sees why (that waits
+     * for the frames to go out, so not on the main thread).
+     */
+    private void closeAllCleanly(final String reason) {
+        final RelayGlue r = relay;
+        if (r != null && r.hub().sessions() > 0) {
+            Thread ending = new Thread(() -> {
+                r.shutdown();
+                closeAll(reason);
+            }, "axross-relay-stop");
+            ending.setDaemon(true);
+            ending.start();
+        } else {
+            closeAll(reason);
+        }
     }
 
     private void closeAll(String reason) {
@@ -357,7 +393,7 @@ public final class CompanionService extends Service {
     public void onDestroy() {
         stopping = true;
         running = null;
-        closeAll("service_stopping");
+        closeAllCleanly("service_stopping");
         backend.stop();
         final LocalServerSocket s = server;
         server = null;

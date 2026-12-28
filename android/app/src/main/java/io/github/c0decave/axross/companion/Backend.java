@@ -104,6 +104,13 @@ final class Backend implements Session.Handler {
         }
     }
 
+    /** The sealed adb relay (revision 6, section 14). */
+    @Override
+    public io.github.c0decave.axross.companion.relay.RelayHub relay() {
+        RelayGlue r = service.relay();
+        return r == null ? null : r.hub();
+    }
+
     /** ping's answer carries the switches (buddy review 3, N3-M1). */
     @Override
     public Map<String, Object> pingState(Session session) {

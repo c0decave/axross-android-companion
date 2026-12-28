@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">axross companion</string>
-    <string name="about">This app lets axross, the file manager on your computer, read your SMS, MMS and contacts and send SMS - over USB, through ADB, when you connect the phone and allow USB debugging.\n\nOnly a computer connected by ADB can talk to it; other apps on this phone cannot. It talks to no server and, in this version, has no network permission. (A later version will add an adb relay; it will connect only to the phone itself, 127.0.0.1. adb\'s own network port 5555 stays plaintext and open while \"adb tcpip\" is on.) Every message it sends is one you wrote and sent in axross.</string>
+    <string name="about">This app lets axross, the file manager on your computer, read your SMS, MMS and contacts and send SMS - over USB, through ADB, when you connect the phone and allow USB debugging.\n\nOnly a computer connected by ADB can talk to it; other apps on this phone cannot. It talks to no server. Its one network permission (INTERNET) is for the adb relay, which you turn on below and which connects only to the phone itself (127.0.0.1); the code is checked in CI for that. adb\'s own network port 5555 stays plaintext and open while \"adb tcpip\" is on. Every message it sends is one you wrote and sent in axross.</string>
     <string name="privacy">This app keeps no messages or contacts of its own - unless you turn on the copy of chat messages above, which keeps only what the SMS apps\' notifications show, encrypted, and deletes it when turned off; for a day it remembers the SMS it sent for axross (the numbers and their state, never the text), so that a message is not sent twice. Nothing is logged of your messages, numbers or contacts. Source and licence: github.com/c0decave/axross-android-companion (Apache-2.0).</string>
     <string name="grant">Grant permissions</string>
     <string name="app_settings">App settings</string>
@@ -72,7 +72,17 @@
     <string name="optin_notifications">Show these apps\' notifications on the computer</string>
     <string name="mirror_note">Only the apps ticked here, only their title and text, held in memory only while a computer shows them, stored nowhere. Answering or opening one from the computer also needs remote control on. Also needs notification access for the companion in Settings.</string>
     <string name="note_clipboard_read">The computer read the clipboard</string>
-    <string name="optin_relay">Let the paired computer reach this phone\'s own adb through this app (only in a version that has the adb relay)</string>
+    <string name="optin_relay">Let the paired computer use adb on this phone through this app</string>
+    <string name="relay_title">adb relay</string>
+    <string name="relay_note">What this does when it is on: the computer you paired can ask this app to open a connection from this app to adbd, the phone\'s own debugging service, on this phone itself (127.0.0.1, nothing else). The computer then uses adb through that connection - through the secure channel between the computer and this app, which checks the computer\'s key - and can do everything adb can: a shell, files, installing and removing apps.\n\nWhat it does not do: adbd\'s own network port 5555 stays plaintext, and open to everyone on the network, for as long as \"adb tcpip\" is on (it is off after a restart of the phone; Wireless debugging uses TLS instead). Only the connection through this app is protected. Install this app over the cable, or on the phone itself, never over an adb connection you do not trust. adbd still asks for the computer\'s adb key. A phone build without adb authentication (an \"eng\" build) is refused.\n\nOff by default. A notification with Stop is shown while a relay runs; turning this off ends every relay at once.</string>
+    <string name="note_relay_title">axross carries adb for %1$s</string>
+    <plurals name="note_relay_text">
+        <item quantity="one">%1$d adb connection open, through the secure channel</item>
+        <item quantity="other">%1$d adb connections open, through the secure channel</item>
+    </plurals>
+    <string name="relay_stop">Stop</string>
+    <string name="computer_key">the computer with key %1$s</string>
+    <string name="computer_unknown">the paired computer</string>
     <string name="optin_keep_awake">Keep the screen on while the computer controls it</string>
     <string name="open_notification_access">Open notification access settings</string>
     <string name="listener_label">axross companion: notification mirror</string>

@@ -69,6 +69,7 @@ final class SecureGlue {
             public void forget() {
                 prefs(app).edit().clear().apply();
                 L.i("the computer's key was forgotten");
+                endRelays(app);
             }
         };
         Pairing.Ui ui = new Pairing.Ui() {
@@ -111,6 +112,26 @@ final class SecureGlue {
 
     static void forget(Context c) {
         prefs(c.getApplicationContext()).edit().clear().apply();
+        endRelays(c);
+    }
+
+    /** No computer is paired any more: no relay may go on for it. */
+    private static void endRelays(Context c) {
+        CompanionService cs = CompanionService.get();
+        if (cs != null && cs.relay() != null) {
+            cs.relay().stop("pairing_forgotten");
+        }
+    }
+
+    /**
+     * The paired computer as the phone can name it: the phone knows no host name (only the key it pinned), so
+     * the first 12 hex digits of that key's SHA-256, as the pairing screen showed them.
+     */
+    static String computerLabel(Context c) {
+        String pub = prefs(c.getApplicationContext()).getString(KEY_PUB, null);
+        byte[] key = pub == null ? null : Secure.unhex(pub);
+        return key == null ? c.getString(R.string.computer_unknown)
+                : c.getString(R.string.computer_key, Secure.fingerprint(key));
     }
 
     private static SharedPreferences prefs(Context c) {

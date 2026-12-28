@@ -66,6 +66,13 @@ final class OptIns {
         if (CHAT_COPY.equals(name) && !on) {
             ChatCopy.clear(c);
         }
+        if (RELAY.equals(name) && !on) {
+            // (every relay ends now, with a reason the computer is told; a new OPEN is refused at once)
+            CompanionService relayService = CompanionService.get();
+            if (relayService != null && relayService.relay() != null) {
+                relayService.relay().stop("switch_off");
+            }
+        }
         CompanionService cs = CompanionService.get();
         if (cs != null) {
             // (the service's notification says when the clipboard is on)

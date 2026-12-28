@@ -213,8 +213,6 @@ public final class MainActivity extends Activity {
         box.addView(notificationsSwitch);
         keepAwakeSwitch = optInSwitch(R.string.optin_keep_awake, OptIns.KEEP_AWAKE, pad);
         box.addView(keepAwakeSwitch);
-        relaySwitch = optInSwitch(R.string.optin_relay, OptIns.RELAY, pad);
-        box.addView(relaySwitch);
         TextView mirrorNote = new TextView(this);
         mirrorNote.setText(R.string.mirror_note);
         mirrorNote.setPadding(0, pad / 4, 0, 0);
@@ -269,6 +267,19 @@ public final class MainActivity extends Activity {
             android.widget.Toast.makeText(this, R.string.chat_copy_cleared, android.widget.Toast.LENGTH_SHORT).show();
         });
         box.addView(chatClear);
+
+        // revision 6: the sealed adb relay (docs/PROTOCOL.md, section 14). Off until the phone's user turns it
+        // on here; the text says what that means before the switch is touched.
+        TextView relayTitle = new TextView(this);
+        relayTitle.setText(R.string.relay_title);
+        relayTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        relayTitle.setPadding(0, pad, 0, pad / 4);
+        box.addView(relayTitle);
+        TextView relayWhat = new TextView(this);
+        relayWhat.setText(R.string.relay_note);
+        box.addView(relayWhat);
+        relaySwitch = optInSwitch(R.string.optin_relay, OptIns.RELAY, pad);
+        box.addView(relaySwitch);
 
         TextView privacy = new TextView(this);
         privacy.setText(R.string.privacy);
