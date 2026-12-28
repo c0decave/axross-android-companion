@@ -98,7 +98,9 @@ public class AdbGateTest {
 
     private static byte[] header(int command, int length) {
         java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        b.putInt(command).putInt(0x01000001).putInt(4096).putInt(length).putInt(0).putInt(~command);
+        // (as adbd says it: AUTH is a TOKEN request, CNXN names its own maximum, not the host's 4096)
+        b.putInt(command).putInt(command == AdbGate.AUTH ? 1 : 0x01000001).putInt(command == AdbGate.CNXN ? 1024 * 1024 : 4096)
+                .putInt(length).putInt(0).putInt(~command);
         return b.array();
     }
 
@@ -195,16 +197,221 @@ public class AdbGateTest {
     }
 
     @Test
-    public void theSixthOpenInTenSecondsIsRefusedAndTheWindowSlides() throws Exception {
+    public void theEleventhEstablishedOpenInTenSecondsIsRefusedAndTheWindowSlides() throws Exception {
         int port = server(header(AdbGate.CNXN, 0), false);
         AdbGate g = gate();
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < RelayLimits.OPEN_RATE_COUNT; i++) {
             g.accept(port).pipe.abort();
             clock.addAndGet(100);
         }
-        refused(g, port, Rst.POLICY);
+        try {
+            g.accept(port);
+            fail("accepted");
+        } catch (Acceptor.Refusal r) {
+            assertEquals(Rst.POLICY, r.code);
+            assertTrue(r.getMessage(), r.getMessage().matches(".*retry in \\d+ s"));
+        }
         clock.addAndGet(10_000);
         g.accept(port).pipe.abort();
+    }
+
+    /** What adbd does when it restarts: refused, then listening again. */
+    private static final class Restarting implements Connector {
+        volatile boolean up;
+        int connects;
+
+        @Override
+        public Pipe connect(String host, int port, int timeoutMs) throws IOException {
+            connects++;
+            if (!up) {
+                throw new IOException("connection refused");
+            }
+            return new MemPipe() {
+                private boolean said;
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    if (said) {
+                        return -1;
+                    }
+                    said = true;
+                    byte[] h = header(AdbGate.AUTH, 20);
+                    System.arraycopy(h, 0, b, off, 24);
+                    return 24;
+                }
+            };
+        }
+    }
+
+    private AdbGate restartGate(Restarting r) {
+        return new AdbGate(r, new AdbGate.Policy() {
+            @Override
+            public boolean allowed() {
+                return true;
+            }
+        }, Collections.<Integer>emptySet(), new java.util.function.LongSupplier() {
+            @Override
+            public long getAsLong() {
+                return clock.get();
+            }
+        });
+    }
+
+    @Test
+    public void adbsReconnectRetriesDuringAnAdbdRestartNeverLockThemselvesOut() throws Exception {
+        Restarting adbd = new Restarting();
+        AdbGate g = restartGate(adbd);
+        adbd.up = true;
+        // adb tcpip: the transport is up, then dropped; adb connects again and again, about once a second, adbd is down 30 s
+        g.accept(5555).pipe.abort();
+        adbd.up = false;
+        for (int second = 0; second < 30; second++) {
+            refused(g, 5555, Rst.REFUSED); // (never POLICY: refused connects do not count against the pipes)
+            clock.addAndGet(1000);
+        }
+        // and in bursts: adb retries three times a second for 8 s while adbd is still starting
+        for (int i = 0; i < 24; i++) {
+            refused(g, 5555, Rst.REFUSED);
+            clock.addAndGet(333);
+        }
+        adbd.up = true;
+        Acceptor.Accepted a = g.accept(5555);
+        assertEquals(RelayFrame.FIRST_AUTH, a.first);
+        a.pipe.abort();
+        // and it goes on: the sequence repeats (adb root, then adb usb, ...) without a lock
+        for (int round = 0; round < 3; round++) {
+            adbd.up = false;
+            for (int i = 0; i < 12; i++) {
+                refused(g, 5555, Rst.REFUSED);
+                clock.addAndGet(1000);
+            }
+            adbd.up = true;
+            g.accept(5555).pipe.abort();
+        }
+    }
+
+    @Test
+    public void attemptsThemselvesAreBoundedLeniently() throws Exception {
+        Restarting adbd = new Restarting();
+        AdbGate g = restartGate(adbd);
+        for (int i = 0; i < RelayLimits.ATTEMPT_RATE_COUNT; i++) {
+            refused(g, 5555, Rst.REFUSED);
+        }
+        int before = adbd.connects;
+        refused(g, 5555, Rst.POLICY);
+        assertEquals("no connect for a refused attempt", before, adbd.connects);
+        clock.addAndGet(10_000);
+        refused(g, 5555, Rst.REFUSED);
+    }
+
+    /** A pipe whose peer drips one byte every {@code gapMs}, honouring the read timeout. */
+    private static final class Dripping extends MemPipe {
+        private final int gapMs;
+        private int sent;
+        private int timeout;
+
+        Dripping(int gapMs) {
+            this.gapMs = gapMs;
+        }
+
+        @Override
+        public synchronized void setReadTimeout(int ms) {
+            timeout = ms;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (timeout > 0 && timeout < gapMs) {
+                try {
+                    Thread.sleep(timeout);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                throw new java.io.InterruptedIOException("read timed out");
+            }
+            try {
+                Thread.sleep(gapMs);
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            b[off] = header(AdbGate.AUTH, 20)[sent++];
+            return 1;
+        }
+    }
+
+    @Test
+    public void aPeerThatDripsBytesGetsNoMoreTimeThanTheOneDeadline() throws Exception {
+        // 24 bytes at 80 ms is 1.9 s, every single read well inside the 400 ms read timeout
+        AdbGate g = new AdbGate(new Connector() {
+            @Override
+            public Pipe connect(String host, int port, int timeoutMs) {
+                return new Dripping(80);
+            }
+        }, new AdbGate.Policy() {
+            @Override
+            public boolean allowed() {
+                return true;
+            }
+        }, Collections.<Integer>emptySet(), new java.util.function.LongSupplier() {
+            @Override
+            public long getAsLong() {
+                return clock.get();
+            }
+        }, 400);
+        long t0 = System.nanoTime();
+        refused(g, 5555, Rst.NOT_ADB);
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        assertTrue("took " + ms + " ms", ms < 1000);
+    }
+
+    @Test
+    public void theConnectsAreGivenTheTimeThatIsLeftNotAFreshFive() throws Exception {
+        final java.util.List<Integer> given = new java.util.ArrayList<>();
+        AdbGate g = new AdbGate(new Connector() {
+            @Override
+            public Pipe connect(String host, int port, int timeoutMs) throws IOException {
+                given.add(timeoutMs);
+                try {
+                    Thread.sleep(150);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                return new MemPipe() {
+                    @Override
+                    public int read(byte[] b, int off, int len) {
+                        System.arraycopy(header(AdbGate.AUTH, 20), 0, b, off, 24);
+                        return 24;
+                    }
+                };
+            }
+        }, new AdbGate.Policy() {
+            @Override
+            public boolean allowed() {
+                return true;
+            }
+        }, Collections.<Integer>emptySet(), new java.util.function.LongSupplier() {
+            @Override
+            public long getAsLong() {
+                return clock.get();
+            }
+        }, 1000);
+        g.accept(5555).pipe.abort();
+        assertEquals(2, given.size());
+        assertTrue(given.toString(), given.get(0) <= 1000 && given.get(1) <= 1000 - 140);
+    }
+
+    @Test
+    public void whatLooksLikeAnAdbHeaderButIsNotAnAdbdsAnswerIsRefused() throws Exception {
+        // our own CNXN read back (an echo service)
+        refused(gate(), server(java.util.Arrays.copyOf(AdbGate.cnxn(), 24), false), Rst.NOT_ADB);
+        // an AUTH that is no token request: wrong type, wrong size
+        byte[] noToken = header(AdbGate.AUTH, 20);
+        noToken[4] = 2;
+        refused(gate(), server(noToken, false), Rst.NOT_ADB);
+        refused(gate(), server(header(AdbGate.AUTH, 19), false), Rst.NOT_ADB);
+        refused(gate(), server(header(AdbGate.AUTH, 21), false), Rst.NOT_ADB);
+        // an STLS has no payload
+        refused(gate(), server(header(AdbGate.STLS, 5), false), Rst.NOT_ADB);
     }
 
     @Test

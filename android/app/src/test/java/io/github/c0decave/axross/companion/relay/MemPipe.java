@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 
 /** A Pipe in memory: what the "socket" says is fed in, what is written to it is kept; can be slowed, stopped or broken. */
-final class MemPipe implements Pipe {
+class MemPipe implements Pipe {
     private final ArrayDeque<byte[]> inbox = new ArrayDeque<>();
     private byte[] current;
     private int currentAt;
