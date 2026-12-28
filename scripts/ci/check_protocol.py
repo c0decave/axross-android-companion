@@ -6,6 +6,9 @@
 - protocol/schema/protocol-v2.schema.json is valid JSON whose $refs all
   resolve, with params and result for every method and data for every
   event;
+- protocol/fixtures/relay.json (the sealed adb relay's frames, docs/PROTOCOL.md
+  section 14) decodes as it says with a reader of its own here, every error
+  case is refused, and section 14 names every frame type and reason code;
 - protocol/fixtures/frames.json decodes as it says (with the reference
   client's codec);
 - every 'ok' case of protocol/fixtures/requests.json validates against its
@@ -302,8 +305,100 @@ def check_doc():
                 problems.append(f"docs/PROTOCOL.md: the {kind} {n} is not described")
 
 
+RELAY_TYPES = {1: "OPEN", 2: "OPENED", 3: "DATA", 4: "CREDIT", 5: "FIN", 6: "RST", 7: "PING", 8: "PONG"}
+RELAY_FIRST = {1: "STLS", 2: "AUTH", 3: "CNXN"}
+RELAY_CODES = ["refused", "timeout", "not_adb", "policy", "adbd_closed", "reset", "shutdown", "protocol", "internal"]
+
+
+def relay_decode(p):
+    """One relay frame's payload (type u8, sid u16, body), strictly; (fields) or an error text."""
+    if len(p) < 3 or len(p) > 3 + 16384:
+        return None, "length"
+    t, sid, body = p[0], int.from_bytes(p[1:3], "big"), p[3:]
+    name = RELAY_TYPES.get(t)
+    if name is None:
+        return None, "type"
+    if name in ("PING", "PONG"):
+        if sid != 0 or len(body) != 8:
+            return None, "ping"
+        return {"type": name, "sid": 0, "token": body.hex()}, None
+    if sid == 0:
+        return None, "sid 0"
+    f = {"type": name, "sid": sid}
+    if name == "OPEN":
+        if len(body) != 7 or body[2] != 0 or body[:2] == b"\0\0" or body[3:] == b"\0\0\0\0":
+            return None, "open"
+        f.update(port=int.from_bytes(body[:2], "big"), credit=int.from_bytes(body[3:], "big"))
+    elif name == "OPENED":
+        if len(body) != 5 or body[0] not in RELAY_FIRST or body[1:] == b"\0\0\0\0":
+            return None, "opened"
+        f.update(first=RELAY_FIRST[body[0]], credit=int.from_bytes(body[1:], "big"))
+    elif name == "DATA":
+        if not 1 <= len(body) <= 16384:
+            return None, "data"
+        f.update(data=body)
+    elif name == "CREDIT":
+        if len(body) != 4 or body == b"\0\0\0\0":
+            return None, "credit"
+        f.update(credit=int.from_bytes(body, "big"))
+    elif name == "FIN":
+        if body:
+            return None, "fin"
+    elif name == "RST":
+        if not 1 <= len(body) <= 121 or not 1 <= body[0] <= 9:
+            return None, "rst"
+        try:
+            text = body[1:].decode("utf-8")
+        except UnicodeDecodeError:
+            return None, "rst text"
+        if any(ord(c) < 0x20 or ord(c) == 0x7f for c in text):
+            return None, "rst text"
+        f.update(code=body[0], text=text)
+    return f, None
+
+
+def check_relay():
+    doc = json.loads((ROOT / "protocol/fixtures/relay.json").read_text(encoding="utf-8"))
+    for case in doc["frames"]:
+        where = f"relay.json {case['name']!r}"
+        f, err = relay_decode(bytes.fromhex(case["hex"]))
+        if err:
+            problems.append(f"{where}: refused ({err})")
+            continue
+        for key, want in case.items():
+            if key in ("name", "hex"):
+                continue
+            if key == "data":
+                got = f["data"].hex()
+            elif key == "data_len":
+                got = len(f["data"])
+            elif key == "data_first":
+                got = f["data"][:4].hex()
+            elif key == "data_last":
+                got = f["data"][-4:].hex()
+            else:
+                got = f.get(key)
+            if got != want:
+                problems.append(f"{where}: {key} is {got!r}, the fixture says {want!r}")
+    for case in doc["errors"]:
+        f, err = relay_decode(bytes.fromhex(case["hex"]))
+        if not err:
+            problems.append(f"relay.json {case['name']!r}: decodes, but the fixture says it is an error")
+    lim = doc["limits"]
+    if lim["frame_max"] != 16384 or lim["max_streams"] != 4 or lim["ping_misses"] != 2:
+        problems.append("relay.json: limits differ from the ones this check reads")
+    text = (ROOT / "docs/PROTOCOL.md").read_text(encoding="utf-8")
+    section = text[text.find("## 14."):] if "## 14." in text else ""
+    if not section:
+        problems.append("docs/PROTOCOL.md: no section 14 (the sealed adb relay)")
+    for name in list(RELAY_TYPES.values()) + [c for c in RELAY_CODES] + ["relay.enable", "silence_ms", "frame_max"]:
+        if name not in section:
+            problems.append(f"docs/PROTOCOL.md section 14 does not name {name}")
+
+
 def main():
     check_schema()
+    check_relay()
     check_frames()
     check_requests()
     check_sessions()

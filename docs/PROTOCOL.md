@@ -1537,3 +1537,174 @@ vector in `protocol/fixtures/secure.json` is computed by both.
   client says the connection is readable.
 - Not covered yet: the ADB fast-mode helper and the views' helpers, which use
   sockets of their own.
+
+## 14. The sealed adb relay (additive; capability `relay`; revision 6)
+
+Why: adb over the network (`adb tcpip`, any `ip:port`) is plaintext. The relay
+carries one TCP connection of the computer's adb server through the sealed
+channel (section 13) to the phone's own adbd, which the companion reaches on
+the phone's loopback. All of adb (shell, sync, forward, install) then runs inside
+the seal. The relay is a byte pipe: adb multiplexes its own services inside the
+connection, the relay re-implements none of them. The sealed channel is the
+**carrier**; the connection it carries is the **relay transport**. Written for
+buddy's relay (Rust); the vectors in `protocol/fixtures/relay.json` are read by
+both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its own.
+
+### Where it lives
+
+- A relay session is an ordinary companion session that did `hello`, `auth` and
+  `secure.begin` (sealed: **no relay on an unsealed session**) and then
+  `relay.enable {ver, silence_ms, window}` (JSON, sealed) -> `{ok, ver, max_streams,
+  frame_max, silence_ms, window}`.
+  - `ver` is 1 (`bad_request` otherwise). `silence_ms` (default 10000) is clamped to
+    10000..120000, `window` (default 262144) to 16384..1048576: the answer states what
+    was agreed, and both sides use it. The caller picks the window by the link:
+    about half a second of its speed (64 KiB at 1 Mbit/s).
+  - `denied` when the phone's switch "adb relay" is off for the paired computer, or the
+    phone's adbd does not require authentication (`ro.adb.secure` is 0).
+- After `relay.enable` the session also accepts inner kind **0x10 RELAY**, only inside
+  SEALED (kind 4). Before it, on an unsealed session, or in the clear, kind 0x10 is a
+  broken stream (`protocol_error`). On a relay session no JSON method but `ping` and
+  `relay.*` is served (one job per session). A relay session counts as one of the
+  `MAX_SESSIONS`.
+
+### Relay frames
+
+The payload of an inner frame of kind 0x10: `type u8 | sid u16 | body`, big-endian. The
+whole payload is at most 3 + 16384 bytes.
+
+| type | name | body | direction |
+|---|---|---|---|
+| 1 | `OPEN` | `port u16, flags u8, credit u32` (7 bytes; `flags` 0) | computer to phone |
+| 2 | `OPENED` | `first u8, credit u32` (5 bytes; `first`: 1 = STLS, 2 = AUTH, 3 = CNXN) | phone to computer |
+| 3 | `DATA` | 1 to 16384 bytes | both |
+| 4 | `CREDIT` | `n u32` (n >= 1) | both |
+| 5 | `FIN` | none | both |
+| 6 | `RST` | `code u8, text` (text 0 to 120 bytes of UTF-8, no control characters) | both |
+| 7 | `PING` | `token u64`, `sid` 0 | both |
+| 8 | `PONG` | `token u64`, `sid` 0 | both |
+
+`sid` is 0 for PING and PONG and 1 to 65535 for the others. A stream's id is chosen by
+the computer, **strictly increasing, and never used twice in a session** (so no late frame
+of an ended stream can meet a new one); after 65535 opens the computer starts a new
+session. At most 4 streams live at once (`max_streams`). `OPEN.port` is not 0, `credit`
+is 1 or more and at most `window`.
+
+`RST` codes: 1 `refused` (connect to adbd failed), 2 `timeout`, 3 `not_adb`, 4 `policy`
+(the switch, the port range, the rate, the stream limit), 5 `adbd_closed`, 6 `reset` (a
+socket error on either leg), 7 `shutdown` (the app is stopping), 8 `protocol`, 9
+`internal`. The text is for the user; it never holds data.
+
+### Streams and flow control
+
+- **Open.** The computer sends `OPEN{port, credit}`; `credit` is the bytes the phone may
+  send before it gets more (its receive window, at most `window`). The phone checks the
+  request (below), connects, and answers `OPENED{first, credit}` (its own window) or
+  `RST`. `first` is what adbd said first, read from the phone's own side: STLS for
+  Wireless debugging's TLS port, AUTH for `adb tcpip`, CNXN for a build that needs no
+  authentication. A sender sends no DATA before OPENED.
+- **Credit.** Per stream and direction a sender may have at most as many data bytes in
+  flight as the receiver granted. It sends DATA only while it holds credit, at most
+  16384 bytes a frame and at most the credit; **at credit 0 it stops reading its
+  socket** (TCP backpressure reaches the adb server or adbd). The receiver puts DATA
+  into a queue that the grant bounds, writes it to its socket, and gives credit back
+  (`CREDIT`) **only after the socket write has completed**, batched when at least
+  `window / 4` has accumulated. A slow adbd therefore slows the sender and nothing
+  grows. The reader of the sealed channel never waits for a socket.
+- **Bounds.** A stream holds at most one window in each direction; a side holds at
+  most `4 * window * 2` bytes of relay data, whatever the peer or the sockets do.
+  Control frames (PING, PONG, CREDIT, FIN, RST, OPEN, OPENED) are sent before DATA, and a
+  frame in flight is never preempted: a PING waits for at most one 16 KiB frame.
+  Every control item is a flag or a counter per stream (credit is coalesced), never a
+  queue that grows.
+- **Credit overflow.** The credit a sender holds never exceeds what the receiver granted
+  at OPEN/OPENED: a `CREDIT` that would make it so, `DATA` beyond the credit given, an
+  `OPEN`/`OPENED` credit above `window`: `protocol_error`.
+
+### Closing
+
+| Event | Action |
+|---|---|
+| the adb server (or adbd) ends its side cleanly (read EOF) | send `FIN`; keep reading the peer until its `FIN` |
+| `FIN` received | after the data before it was written, shut down the socket's output; if FIN was also sent, the stream is done |
+| a socket error or reset on either leg | `RST(reset)`, drop the queues, abort the socket (the other end sees a reset) |
+| the carrier or the session ends without a FIN or RST for a stream | every socket is **aborted**, never closed cleanly: a clean end exists only as a sealed `FIN` |
+| half-closed for 10 s with no data in either direction | `RST(timeout)` |
+| data waits for credit longer than `max(30 s, 3 * silence_ms)` while PONGs still arrive, or a socket write takes that long | `RST(timeout)` |
+| OPEN without OPENED (or RST) in 10 s | `RST(timeout)` |
+| the app stops, the user taps Stop | `RST(shutdown)` on every stream, then the session closes |
+
+After a side sends `RST`, frames of that stream that were already in flight are tolerated,
+within bounds (data up to the window it had granted, credit up to what it had sent, one
+FIN, one OPENED, 64 frames, 10 s, 16 such streams); the peer's `RST` ends it at once. A
+frame for a stream that was never opened, or that the peer ended (its RST, or both FINs
+and nothing owed), is a `protocol_error`.
+
+### Liveness
+
+Any valid sealed frame received is life. After `silence_ms` with nothing received a side
+sends `PING{token}`; `pong_timeout` is `silence_ms * 3 / 5`; **two unanswered PINGs end the
+session** (a new PING, with a new token, goes out at the first miss). Because a peer
+that hears us is only proved by its answers, a PING also goes out at least every 10 s
+whatever arrives: a peer whose data keeps coming but that does not hear us is dead after
+two unanswered PINGs, too. Only a PONG with the token of an outstanding PING resets the
+count; an unsolicited PONG is ignored. A received PING is answered at once (the pending
+answers are bounded: only the newest 8 are kept). `silence_ms` is the one from
+`relay.enable`, for both sides. When the session is dead every loopback socket is
+aborted and the carrier closed.
+
+### Limits
+
+| | |
+|---|---|
+| data per frame (`frame_max`) | 16384 |
+| streams (`max_streams`) | 4, one relay session per computer (a second during a reconnect) |
+| window | 16384 to 1048576 per stream and direction |
+| `silence_ms` | 10000 to 120000 |
+| OPEN rate | 5 per 10 s (RST `policy`) |
+| connect to adbd, probe included | 5 s |
+
+A `protocol_error` ends the session: a frame that does not decode (wrong length, reserved
+flags, unknown type or code, DATA of 0 or more than 16384 bytes, a stream id of 0 where
+one is needed or a non-zero one on PING/PONG), an unknown stream id, OPEN with an id that
+is not above the last, DATA without credit or after FIN, a second FIN, credit overflow,
+OPENED to the phone or OPEN to the computer, a frame in the wrong state. The reason is
+`protocol_error`, every socket is aborted, and the carrier closed.
+
+### What the phone does with an OPEN (the loopback connector)
+
+The only socket the companion ever opens is **one TCP connect to 127.0.0.1**, to the port
+the computer names, after the checks below. It opens no listening socket, no other address,
+no other protocol, does no name lookup, and the code that does it is one class
+(`relay/LoopbackConnector`); `scripts/ci/check_loopback_only.py` fails the build when any
+other class touches the network.
+
+1. The phone's switch "adb relay" is on for the paired computer, else `RST(policy)`.
+2. The port is 1024 to 65535 and not one the companion keeps out, else `RST(policy)`.
+3. At most 5 OPENs in any 10 s, else `RST(policy)`.
+4. The **adb probe**: connect to 127.0.0.1:port, send an adb `CNXN` (version
+   0x01000001, max data 4096, the banner `host::`), read the 24-byte reply header and
+   close. The header must be little-endian `command, arg0, arg1, data_length, data_check,
+   magic` with `command` one of `CNXN`, `AUTH`, `STLS` (the ASCII words as u32), `magic`
+   the complement of `command` and `data_length` at most 1 MiB; the payload is not read.
+   Nothing else is adb: `RST(not_adb)`. No reply in 5 s is `not_adb`; a refused
+   connection is `RST(refused)`.
+5. A second connect makes the pipe. Its first 24 bytes from adbd are checked as in 4
+   before any is forwarded (the port could have been taken over between the two connects):
+   else `RST(not_adb)`.
+
+### Notes
+
+- **What is plaintext.** The relay protects what crosses the carrier. It does not make
+  adbd's own network listener (`adb tcpip`, port 5555) private: on a PAN, a hotspot, or
+  Android 10 and older it stays reachable by any host on that network, which needs the
+  computer's adb key (the phone asks the user about an unknown one) but is not
+  encrypted. Only the carrier's traffic is protected. The first install and start of the
+  companion over an unprotected adb connection cannot be protected either: only a cable,
+  or an install on the phone itself, is trusted.
+- **Logging.** Data, ports beyond debug level, and tokens are never logged; counters only
+  (bytes, frames, round-trip time).
+- **Network permission.** The relay is why the app may hold INTERNET, for 127.0.0.1 only,
+  as above.
+- **Reasons the session reports:** `protocol_error`, `dead_peer`, `transport_ended`,
+  `sink_failed`, `shutdown`.

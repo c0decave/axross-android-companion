@@ -11,6 +11,8 @@ companion and its client tests can use them too.
 | `schema/protocol-v2.schema.json` | JSON Schema 2020-12. The root validates any JSON frame. `x-methods.<method>.params` / `.result` and `x-events.<event>` point at the `$defs` for each method and event; `x-error-codes` lists the error codes; `x-error-data.<method>.<code>` points at an error's `data` where a method defines it (revision 2: `sms.status`'s `not_found`, by `client_ref`). Unknown fields are allowed everywhere. |
 | `fixtures/frames.json` | Frames as hex bytes. A case with `kind` decodes to exactly one frame (`json` with that object, or `blob` with that id, LAST flag and data); a case with `error` must make a reader give up on the stream. |
 | `fixtures/requests.json` | Requests and what the companion's parameter check answers: `"expect": "ok"`, or an error code (with `field` for `bad_request` where it is fixed). Only the checks: an `ok` request can still fail on the phone. |
+| `fixtures/secure.json` | The authenticated channel's shared vector (docs/PROTOCOL.md section 13): fixed inputs and the bytes both sides compute. Read by `SecureTest` and by buddy's `secure.rs`. |
+| `fixtures/relay.json` | The sealed adb relay's frames (docs/PROTOCOL.md section 14): every frame type as hex with its fields, the frames a reader must refuse, and the limits. Read by `RelayFrameTest`, by buddy's relay codec, and by `scripts/ci/check_protocol.py` (with a reader of its own). |
 | `fixtures/sessions/*.json` | Scripted sessions: what the client sends, what the companion answers, given canned phone data. |
 
 ## Session fixtures
