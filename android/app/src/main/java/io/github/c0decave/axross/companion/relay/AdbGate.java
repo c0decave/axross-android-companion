@@ -34,7 +34,9 @@ public final class AdbGate implements Acceptor {
     private static final int MAX_PAYLOAD = 1024 * 1024;
     /** adbd's AUTH request: type TOKEN (1) with a 20-byte token. */
     private static final int AUTH_TOKEN = 1;
-    private static final int AUTH_TOKEN_SIZE = 20;
+    /** The size of the token adbd sends is 20 today (TOKEN_SIZE); a different one must not refuse a real adbd: 1 to 1024. */
+    private static final int AUTH_TOKEN_SIZE_MIN = 1;
+    private static final int AUTH_TOKEN_SIZE_MAX = 1024;
 
     private final Connector connector;
     private final Policy policy;
@@ -178,7 +180,7 @@ public final class AdbGate implements Acceptor {
     /**
      * What an adb header says first: 3 (CNXN), 2 (AUTH) or 1 (STLS), else 0 - also when the magic
      * word is not the command's complement or the payload length is beyond adb's maximum, an AUTH
-     * is no token request (arg0 1, 20 bytes), an STLS has a payload, or the header is our own CNXN
+     * is no token request (arg0 1, a token of 1 to 1024 bytes: adbd's is 20 today, and a squatter can write 20 as easily), an STLS has a payload, or the header is our own CNXN
      * read back. A look at the shape, not a proof of adbd.
      */
     static int firstOf(byte[] head) {
@@ -198,7 +200,7 @@ public final class AdbGate implements Acceptor {
             // (our own header read back: an echo is no adbd)
             return 0;
         }
-        if (command == AUTH && (arg0 != AUTH_TOKEN || length != AUTH_TOKEN_SIZE)) {
+        if (command == AUTH && (arg0 != AUTH_TOKEN || length < AUTH_TOKEN_SIZE_MIN || length > AUTH_TOKEN_SIZE_MAX)) {
             return 0;
         }
         if (command == STLS && length != 0) {

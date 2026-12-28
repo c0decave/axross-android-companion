@@ -408,10 +408,23 @@ public class AdbGateTest {
         byte[] noToken = header(AdbGate.AUTH, 20);
         noToken[4] = 2;
         refused(gate(), server(noToken, false), Rst.NOT_ADB);
-        refused(gate(), server(header(AdbGate.AUTH, 19), false), Rst.NOT_ADB);
-        refused(gate(), server(header(AdbGate.AUTH, 21), false), Rst.NOT_ADB);
+        refused(gate(), server(header(AdbGate.AUTH, 0), false), Rst.NOT_ADB);
+        refused(gate(), server(header(AdbGate.AUTH, 1025), false), Rst.NOT_ADB);
         // an STLS has no payload
         refused(gate(), server(header(AdbGate.STLS, 5), false), Rst.NOT_ADB);
+    }
+
+    @Test
+    public void aTokenOfAnotherSizeThanTwentyIsStillAnAuthRequest() throws Exception {
+        // (the exact size buys nothing - a squatter writes 20 bytes as easily - and a future adbd may send another;
+        // the exact reply shapes of real adbd versions are to be confirmed on real phones, docs/PROTOCOL.md section 14)
+        for (int size : new int[] {1, 19, 20, 21, 64, 1024}) {
+            assertEquals("token of " + size, RelayFrame.FIRST_AUTH, AdbGate.firstOf(header(AdbGate.AUTH, size)));
+        }
+        assertEquals(0, AdbGate.firstOf(header(AdbGate.AUTH, 0)));
+        assertEquals(0, AdbGate.firstOf(header(AdbGate.AUTH, 1025)));
+        // ... and our own CNXN read back is refused whatever else changes
+        assertEquals(0, AdbGate.firstOf(java.util.Arrays.copyOf(AdbGate.cnxn(), 24)));
     }
 
     @Test
