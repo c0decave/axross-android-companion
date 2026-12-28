@@ -122,7 +122,15 @@ public final class Secure {
         try {
             BigInteger x = new BigInteger(1, java.util.Arrays.copyOfRange(point, 1, 33));
             BigInteger y = new BigInteger(1, java.util.Arrays.copyOfRange(point, 33, 65));
-            return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(new ECPoint(x, y), curve()));
+            ECParameterSpec spec = curve();
+            // (not every provider checks: a point off the curve must never reach the key agreement)
+            BigInteger prime = ((java.security.spec.ECFieldFp) spec.getCurve().getField()).getP();
+            if (x.compareTo(prime) >= 0 || y.compareTo(prime) >= 0
+                    || !y.multiply(y).mod(prime).equals(
+                            x.multiply(x).add(spec.getCurve().getA()).multiply(x).add(spec.getCurve().getB()).mod(prime))) {
+                return null;
+            }
+            return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(new ECPoint(x, y), spec));
         } catch (GeneralSecurityException | RuntimeException e) {
             return null;
         }
