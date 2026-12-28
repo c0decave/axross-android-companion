@@ -66,8 +66,11 @@ AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 if ! "$AAPT2" dump permissions "$BUILT" | grep -q 'android\.permission\.INTERNET'; then
     echo "::error::the APK does not ask for INTERNET (the sealed relay needs it)"; exit 1
 fi
-if "$AAPT2" dump permissions "$BUILT" | grep -q -E 'android\.permission\.(ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_NETWORK_STATE|CHANGE_WIFI_STATE|CHANGE_WIFI_MULTICAST_STATE|NEARBY_WIFI_DEVICES)'; then
-    echo "::error::the APK asks for a network permission beyond INTERNET"; exit 1
+# (the permissions of the signed APK are exactly check_manifest.py's allow-list: any other, ACCESS_LOCAL_NETWORK
+# and the like included, fails)
+"$AAPT2" dump permissions "$BUILT" > "$RUNNER_TEMP/relay-permissions.txt"
+if ! python3 -I scripts/ci/check_manifest.py --permissions "$RUNNER_TEMP/relay-permissions.txt"; then
+    echo "::error::the APK's permissions are not exactly the allowed list (scripts/ci/check_manifest.py)"; exit 1
 fi
 OUT="release/axross-android-companion-$VERSION.apk"
 cp "$BUILT" "$OUT"

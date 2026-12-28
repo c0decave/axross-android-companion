@@ -2,6 +2,7 @@
 """The manifest's security rules (docs/SECURITY.md), checked.
 
     python3 -I scripts/ci/check_manifest.py [MANIFEST.xml ...]
+    python3 -I scripts/ci/check_manifest.py --permissions FILE [FILE ...]
 
 Default: the source manifest. In CI also the merged one the build made
 (what is in the APK). Rules:
@@ -22,8 +23,14 @@ Default: the source manifest. In CI also the merged one the build made
   name, starts it);
 - no backup, no cleartext traffic, not debuggable (in the source).
 
+With --permissions, each FILE is the output of `aapt2 dump permissions APK` (what is in the
+built or the signed APK): the permissions must be exactly the list below, an allow-list - a
+permission that is not on it fails, whatever its name (ACCESS_LOCAL_NETWORK, BLUETOOTH_CONNECT,
+...), and one that is missing fails too.
+
 Exits 1 with one line per finding.
 """
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -141,8 +148,37 @@ def check(path, problems, source):
         problems.append(f"{where}: {name} is missing")
 
 
+PERMISSION_LINE = re.compile(r"^\s*uses-permission(?:-sdk-23)?:\s*name='([^']+)'", re.M)
+
+
+def check_permission_dump(path, problems):
+    """`aapt2 dump permissions` output: the permissions asked for are exactly PERMISSIONS (an allow-list)."""
+    text = Path(path).read_text(encoding="utf-8")
+    asked = set(PERMISSION_LINE.findall(text))
+    if not asked:
+        problems.append(f"{path}: no uses-permission line (not the output of aapt2 dump permissions?)")
+    for p in sorted(asked - PERMISSIONS - OPTIONAL_PERMISSIONS):
+        problems.append(f"{path}: the APK asks for {p}, which is not on the list")
+    for p in sorted(PERMISSIONS - asked):
+        problems.append(f"{path}: the APK does not ask for {p}")
+
+
 def main():
-    paths = [Path(p) for p in sys.argv[1:]] or [ROOT / "android/app/src/main/AndroidManifest.xml"]
+    args = sys.argv[1:]
+    if args and args[0] == "--permissions":
+        problems = []
+        if len(args) < 2:
+            print("--permissions needs a file")
+            return 2
+        for f in args[1:]:
+            check_permission_dump(f, problems)
+        for problem in problems:
+            print(problem)
+        if problems:
+            return 1
+        print("manifest: the APK's permissions are exactly the list (" + ", ".join(args[1:]) + ")")
+        return 0
+    paths = [Path(p) for p in args] or [ROOT / "android/app/src/main/AndroidManifest.xml"]
     problems = []
     for p in paths:
         check(p, problems, source=p.name == "AndroidManifest.xml" and "src" in p.parts)

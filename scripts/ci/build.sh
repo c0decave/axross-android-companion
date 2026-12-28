@@ -96,6 +96,8 @@ python3 -I scripts/ci/test_dexrefs.py
 python3 -I scripts/ci/test_app_dex.py
 # the loopback-only rule's check against crafted sources, then the real ones
 python3 -I scripts/ci/test_loopback_only.py
+python3 -I scripts/ci/test_check_manifest.py
+python3 -I scripts/ci/test_consent_glue.py
 python3 -I scripts/ci/check_loopback_only.py
 gradle_run tests 1 testDebugUnitTest
 # The release APK, deterministically (docs/HELPERS-IN-APK.md,
@@ -191,6 +193,10 @@ AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 # loopback only").
 if ! grep -q 'android\.permission\.INTERNET' "$RUNNER_TEMP/permissions.txt"; then
     annotate error "network" "the APK does not ask for INTERNET (the sealed relay needs it)"
+    exit 1
+fi
+if ! python3 -I scripts/ci/check_manifest.py --permissions "$RUNNER_TEMP/permissions.txt"; then
+    annotate error "permissions" "the APK's permissions are not exactly the allowed list (scripts/ci/check_manifest.py --permissions)"
     exit 1
 fi
 if ! python3 -I scripts/ci/check_loopback_only.py --permissions "$RUNNER_TEMP/permissions.txt"; then
