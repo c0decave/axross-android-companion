@@ -6,6 +6,7 @@ import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import io.github.c0decave.axross.companion.protocol.Pairing;
+import io.github.c0decave.axross.companion.relay.ConsentRules;
 import io.github.c0decave.axross.companion.protocol.Secure;
 import io.github.c0decave.axross.companion.protocol.Session;
 import java.security.GeneralSecurityException;
@@ -121,12 +122,17 @@ final class SecureGlue {
      * relays with the reason {@code forgotten}.
      */
     private static void afterForget(Context c) {
-        // (the switch first, without its own "switched_off" ending: the computer is told "forgotten")
-        OptIns.forgotten(c.getApplicationContext());
-        CompanionService cs = CompanionService.get();
-        if (cs != null) {
-            cs.pairingForgotten();
-        }
+        // (the switch first, without its own "switched_off" ending: the computer is told "forgotten"; the order and
+        // the reasons are ConsentRules', which a JVM test runs)
+        ConsentRules.afterForget(OptIns.relaySwitch(c.getApplicationContext()), new ConsentRules.Sessions() {
+            @Override
+            public void closeSealed(String why) {
+                CompanionService cs = CompanionService.get();
+                if (cs != null) {
+                    cs.pairingForgotten();
+                }
+            }
+        });
     }
 
     /**

@@ -3,7 +3,8 @@
 
     python3 -I scripts/ci/test_consent_glue.py
 
-The relay's logic is JVM-tested (RelayConsentTest); these are the calls the app's own classes must make, each one a
+The rules (order, reasons, conditions) are plain Java in relay/ConsentRules, run by ConsentRulesTest; the relay's logic is
+JVM-tested (RelayConsentTest). This script only checks that the app's own classes are the adapters of them, each one a
 rule of docs/PROTOCOL.md section 14 and docs/SECURITY.md:
 
 - forgetting the paired computer (the screen's button and pair.forget) turns the relay switch off and ends every
@@ -50,29 +51,35 @@ def need(cond, what):
 
 glue = src("SecureGlue.java")
 after = body(glue, "static void afterForget(") or ""
-need("OptIns.forgotten(" in after, "SecureGlue.afterForget does not turn the relay switch off (OptIns.forgotten)")
+need("ConsentRules.afterForget(" in after and "OptIns.relaySwitch(" in after,
+     "SecureGlue.afterForget must hand the relay switch and the sessions to ConsentRules.afterForget (order and reasons are tested by ConsentRulesTest)")
 need("pairingForgotten()" in after, "SecureGlue.afterForget does not end the sealed sessions (CompanionService.pairingForgotten)")
 need(len(re.findall(r"\bafterForget\(", glue)) >= 3,
      "SecureGlue: both forget paths (the screen's, pair.forget's Pins.forget) must call afterForget")
-need("endRelays" not in glue, "SecureGlue still has the old endRelays (a forget that leaves the switch on)")
+need("endRelays(" not in glue and "OptIns.forgotten(" not in glue, "SecureGlue still has the old forget code (a forget that leaves the switch on)")
 
+# (the rules themselves - the order, the reasons, the conditions - are run by ConsentRulesTest; here only that the
+# Android classes are the adapters of them, and that nothing bypasses it)
 opt = src("OptIns.java")
-forgotten = body(opt, "static void forgotten(") or ""
-need(re.search(r"set\(\s*c\s*,\s*RELAY\s*,\s*false\s*,\s*RelayEnd\.FORGOTTEN\s*\)", forgotten) is not None,
-     "OptIns.forgotten must set RELAY false with the reason FORGOTTEN")
-need("relay().stop(relayEnd)" in opt, "OptIns.set must end the relays with the reason it was given")
+switch = body(opt, "static ConsentRules.Switch relaySwitch(") or ""
+need(re.search(r"set\(\s*c\s*,\s*RELAY\s*,\s*false\s*,\s*why\s*\)", switch) is not None and "on(c, RELAY)" in switch,
+     "OptIns.relaySwitch must read the RELAY switch and turn it off with the reason it is given")
+need("ConsentRules.relayEndFor(name, on, relayEnd)" in opt and "relay().stop(endRelays)" in opt,
+     "OptIns.set must end the relays with the reason ConsentRules.relayEndFor gives")
 need(re.search(r"set\(c, name, on, RelayEnd\.SWITCHED_OFF\)", opt) is not None,
      "OptIns.set (the user's switch, Turn off) must end the relays with SWITCHED_OFF")
 
 recv = src("RelayStopReceiver.java")
-need("stop(RelayEnd.STOPPED_BY_USER)" in recv, "RelayStopReceiver: Stop must end the relays with STOPPED_BY_USER")
-need(re.search(r"ACTION_DISMISSED\.equals\(action\)\)\s*\{[^}]*updateNotification\(\)", recv) is not None,
-     "RelayStopReceiver: a swiped-away notice must be posted again (updateNotification)")
+need("ConsentRules.onNoticeAction(" in recv and "updateNotification()" in recv and "relay().stop(why)" in recv,
+     "RelayStopReceiver must hand its action to ConsentRules.onNoticeAction (Stop: stopped_by_user, swiped away: updateNotification)")
+need("ACTION_STOP = ConsentRules.ACTION_STOP" in recv and "ACTION_DISMISSED = ConsentRules.ACTION_DISMISSED" in recv,
+     "RelayStopReceiver's actions are ConsentRules'")
 
 notes = src("Notes.java")
 need("setDeleteIntent(" in notes and "dismissedIntent(" in notes, "Notes: the relay's notification needs a delete intent that posts it again")
-need("getImportance() != NotificationManager.IMPORTANCE_NONE" in notes and "notificationsShown(" in notes,
-     "Notes.connectionShown must check the notifications and the connection channel")
+need("ConsentRules.connectionShown(" in notes and "getImportance()" in notes and "Perms.notificationsShown(" in notes,
+     "Notes.connectionShown must give ConsentRules the notifications and the connection channel's importance")
+need("IMPORTANCE_NONE = 0" in src("relay/ConsentRules.java"), "ConsentRules.IMPORTANCE_NONE must be NotificationManager's 0")
 
 relay = src("RelayGlue.java")
 need("Notes.connectionShown(service)" in relay, "RelayGlue: the hub must be given Notes.connectionShown as its notifications check")

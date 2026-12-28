@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
+import io.github.c0decave.axross.companion.relay.ConsentRules;
 
 /**
  * The notifications: the service's ("axross is connected"), a restore's
@@ -51,12 +52,14 @@ public final class Notes {
      * statement of what runs, and carries Stop.
      */
     static boolean connectionShown(Context c) {
-        if (!Perms.notificationsShown(c)) {
-            return false;
+        boolean shown = Perms.notificationsShown(c);
+        Integer importance = null;
+        if (shown) {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(CHANNEL_CONNECTION);
+            importance = ch == null ? null : ch.getImportance();
         }
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(CHANNEL_CONNECTION);
-        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        return ConsentRules.connectionShown(shown, importance);
     }
 
     /** "The computer read the clipboard" (each read; with Turn off). */

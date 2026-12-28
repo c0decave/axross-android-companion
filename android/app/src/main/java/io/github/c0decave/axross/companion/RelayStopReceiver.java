@@ -3,7 +3,7 @@ package io.github.c0decave.axross.companion;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import io.github.c0decave.axross.companion.relay.RelayEnd;
+import io.github.c0decave.axross.companion.relay.ConsentRules;
 
 /**
  * "Stop" in the relay's notification: every relay ends now, cleanly (RST with a reason for every stream, then
@@ -11,8 +11,8 @@ import io.github.c0decave.axross.companion.relay.RelayEnd;
  * app's own PendingIntent reaches it, and it takes only the two actions it sets itself (Stop, and the notice swiped away: it is posted again).
  */
 public final class RelayStopReceiver extends BroadcastReceiver {
-    static final String ACTION_STOP = "io.github.c0decave.axross.companion.RELAY_STOP";
-    static final String ACTION_DISMISSED = "io.github.c0decave.axross.companion.RELAY_NOTICE_DISMISSED";
+    static final String ACTION_STOP = ConsentRules.ACTION_STOP;
+    static final String ACTION_DISMISSED = ConsentRules.ACTION_DISMISSED;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -20,13 +20,21 @@ public final class RelayStopReceiver extends BroadcastReceiver {
         if (cs == null) {
             return;
         }
-        String action = intent == null ? null : intent.getAction();
-        if (ACTION_DISMISSED.equals(action)) {
-            // (swiped away while a relay runs: posted again - Stop must stay reachable)
-            cs.updateNotification();
-        } else if (ACTION_STOP.equals(action) && cs.relay() != null) {
-            cs.relay().stop(RelayEnd.STOPPED_BY_USER);
-        }
+        final CompanionService service = cs;
+        // (swiped away while a relay runs: posted again - Stop must stay reachable; Stop: ConsentRules says the reason)
+        ConsentRules.onNoticeAction(intent == null ? null : intent.getAction(), new ConsentRules.Relays() {
+            @Override
+            public void stop(String why) {
+                if (service.relay() != null) {
+                    service.relay().stop(why);
+                }
+            }
+        }, new Runnable() {
+            @Override
+            public void run() {
+                service.updateNotification();
+            }
+        });
     }
 
     static Intent stopIntent(Context c) {

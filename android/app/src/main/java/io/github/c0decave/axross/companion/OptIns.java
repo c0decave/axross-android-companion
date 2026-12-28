@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import io.github.c0decave.axross.companion.protocol.Json;
 import io.github.c0decave.axross.companion.protocol.Protocol;
+import io.github.c0decave.axross.companion.relay.ConsentRules;
 import io.github.c0decave.axross.companion.relay.RelayEnd;
 import java.util.Map;
 
@@ -48,15 +49,19 @@ final class OptIns {
         return Protocol.OPTINS.contains(name) && prefs(c).getBoolean(name, false);
     }
 
-    /**
-     * The paired computer was forgotten: the relay switch goes off (it was the user's consent for that computer; it
-     * must not carry over to the next one). The relays end with the reason {@code forgotten}, which the caller
-     * sends, not the switch's own.
-     */
-    static void forgotten(Context c) {
-        if (on(c, RELAY)) {
-            set(c, RELAY, false, RelayEnd.FORGOTTEN);
-        }
+    /** The relay switch as the consent rules see it (see {@link ConsentRules#afterForget}). */
+    static ConsentRules.Switch relaySwitch(final Context c) {
+        return new ConsentRules.Switch() {
+            @Override
+            public boolean relayOn() {
+                return on(c, RELAY);
+            }
+
+            @Override
+            public void relayOff(String why) {
+                set(c, RELAY, false, why);
+            }
+        };
     }
 
     /** Only MainActivity's switches and the notifications' "Turn off" call this. */
@@ -82,11 +87,12 @@ final class OptIns {
         if (CHAT_COPY.equals(name) && !on) {
             ChatCopy.clear(c);
         }
-        if (RELAY.equals(name) && !on) {
+        String endRelays = ConsentRules.relayEndFor(name, on, relayEnd);
+        if (endRelays != null) {
             // (every relay ends now, with a reason the computer is told; a new OPEN is refused at once)
             CompanionService relayService = CompanionService.get();
             if (relayService != null && relayService.relay() != null) {
-                relayService.relay().stop(relayEnd);
+                relayService.relay().stop(endRelays);
             }
         }
         CompanionService cs = CompanionService.get();
