@@ -145,7 +145,7 @@ public class SecureTest {
 
             @Override
             public byte[] sign(byte[] m) throws java.security.GeneralSecurityException {
-                return sign(phone, m);
+                return SecureTest.sign(phone, m);
             }
         };
         final String[][] pinned = {{"p256", Secure.hex(buddyPub)}};
