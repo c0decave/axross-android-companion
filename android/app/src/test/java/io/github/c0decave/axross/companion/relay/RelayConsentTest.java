@@ -141,10 +141,12 @@ public class RelayConsentTest {
         assertEquals(Boolean.TRUE, c.enableRelay().get("ok"));
         c.open();
         SealedRig.await("open", cond(() -> c.computerLog.has("opened 1")));
+        int connects = r.adbd.connects.get();
         r.notificationsOn.set(false);
-        // (an OPEN is refused at once; the next refresh or event ends the relay)
+        // (an OPEN is refused at once, adbd is not even probed; the relay then ends)
         MemPipe refused = c.open();
         SealedRig.await("refused", cond(refused::aborted));
+        assertEquals("adbd is not probed for a refused OPEN", connects, r.adbd.connects.get());
         SealedRig.await("the stream's RST", cond(() -> c.rstTexts.contains(Rst.SHUTDOWN + ":notifications_off")));
         SealedRig.await("the closing event", cond(() -> "relay_notifications_off".equals(c.closingReason())));
         SealedRig.await("no relay left", cond(() -> r.hub.sessions() == 0));
