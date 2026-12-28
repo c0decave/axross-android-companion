@@ -24,9 +24,17 @@ public final class RelayLimits {
     public static final int CONNECT_TIMEOUT_MS = 5_000;
     /** A stream half-closed this long without data is reset (timeout). */
     public static final long HALF_CLOSED_MS = 10_000;
-    /** OPEN rate: this many in this window. */
-    public static final int OPEN_RATE_COUNT = 5;
+    /** OPEN rate: this many pipes established in this window (a refused or failed OPEN does not count here). */
+    public static final int OPEN_RATE_COUNT = 10;
     public static final long OPEN_RATE_WINDOW_MS = 10_000;
+    /** Every attempt, refused or failed ones too, in the same window: a bound on probing, lenient so adb's own retries never meet it. */
+    public static final int ATTEMPT_RATE_COUNT = 40;
+    /** The least a DATA frame costs against the credit, however few bytes it holds (a frame is memory, too). */
+    public static final int FRAME_COST_MIN = 256;
+    /** What a DATA frame of {@code len} bytes costs: max(len, FRAME_COST_MIN). */
+    public static long cost(int len) {
+        return Math.max(len, FRAME_COST_MIN);
+    }
     /** Lowest port the relay connects to (adbd's, never a system port). */
     public static final int PORT_MIN = 1024;
     /** Longest text of an RST, in UTF-8 bytes. */
@@ -35,15 +43,22 @@ public final class RelayLimits {
     public static final int SID_MAX = 0xffff;
     /** Pending PONGs (older ones are dropped: only the newest token matters to a peer). */
     static final int PONGS_MAX = 8;
-    /** Streams this side reset whose late frames are still tolerated, and for how long. */
-    static final int LINGER_MAX = 16;
+    /**
+     * Ended streams whose late frames are still tolerated, for how long, and how many late frames
+     * that are not DATA (DATA is bounded by its cost alone). More ended streams than LINGER_MAX in
+     * LINGER_MS is a peer opening faster than any honest one: protocol_error.
+     */
+    static final int LINGER_MAX = 256;
     static final long LINGER_MS = 10_000;
     static final int LINGER_FRAMES = 64;
 
     private RelayLimits() {
     }
 
-    /** The memory bound of one side: every stream's receive queue plus its send queue. */
+    /**
+     * The memory bound of one side, in cost units (a DATA frame of 256 bytes or less costs 256, so
+     * the frame objects are inside it): every stream's receive queue plus its send queue.
+     */
     public static long maxBufferedBytes(int window) {
         return (long) MAX_STREAMS * window * 2;
     }

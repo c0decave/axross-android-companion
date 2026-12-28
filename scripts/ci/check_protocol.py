@@ -306,7 +306,11 @@ def check_doc():
 
 
 RELAY_TYPES = {1: "OPEN", 2: "OPENED", 3: "DATA", 4: "CREDIT", 5: "FIN", 6: "RST", 7: "PING", 8: "PONG"}
+MAX_STREAMS = 4
+ENDED_STREAMS_MAX = 256
+ENDED_FRAMES_MAX = 64
 RELAY_FIRST = {1: "STLS", 2: "AUTH", 3: "CNXN"}
+FRAME_COST_MIN = 256
 RELAY_CODES = ["refused", "timeout", "not_adb", "policy", "adbd_closed", "reset", "shutdown", "protocol", "internal"]
 
 
@@ -326,11 +330,11 @@ def relay_decode(p):
         return None, "sid 0"
     f = {"type": name, "sid": sid}
     if name == "OPEN":
-        if len(body) != 7 or body[2] != 0 or body[:2] == b"\0\0" or body[3:] == b"\0\0\0\0":
+        if len(body) != 7 or body[2] != 0 or body[:2] == b"\0\0" or int.from_bytes(body[3:], "big") < FRAME_COST_MIN:
             return None, "open"
         f.update(port=int.from_bytes(body[:2], "big"), credit=int.from_bytes(body[3:], "big"))
     elif name == "OPENED":
-        if len(body) != 5 or body[0] not in RELAY_FIRST or body[1:] == b"\0\0\0\0":
+        if len(body) != 5 or body[0] not in RELAY_FIRST or int.from_bytes(body[1:], "big") < FRAME_COST_MIN:
             return None, "opened"
         f.update(first=RELAY_FIRST[body[0]], credit=int.from_bytes(body[1:], "big"))
     elif name == "DATA":
@@ -351,10 +355,172 @@ def relay_decode(p):
             text = body[1:].decode("utf-8")
         except UnicodeDecodeError:
             return None, "rst text"
-        if any(ord(c) < 0x20 or ord(c) == 0x7f for c in text):
+        # control characters, exactly: U+0000..U+001F, U+007F, U+0080..U+009F
+        if any(ord(c) <= 0x1F or 0x7F <= ord(c) <= 0x9F for c in text):
             return None, "rst text"
         f.update(code=body[0], text=text)
     return f, None
+
+
+class RelayModel:
+    """The phone's rules for the frames it is sent, kept as small as they can be (docs/PROTOCOL.md section 14).
+
+    Written from the document, not from the Java: it is what the script fixtures are replayed against, so a
+    rule that the document and the companion's code disagree on shows up as a script that one of them fails.
+    """
+
+    def __init__(self, window):
+        self.window = window
+        self.streams = {}
+        self.last_sid = 0
+        self.mode = "ok"      # adbd: ok, stall, fail_write, refuse
+        self.ended = False
+
+    def cost(self, n):
+        return max(n, FRAME_COST_MIN)
+
+    def live(self):
+        return sum(1 for s in self.streams.values() if s["state"] == "open")
+
+    def _end(self, s, code, tolerate_open):
+        """This side ended the stream with an RST: what may still arrive (late frames)."""
+        s.update(state="linger", late_data=s["recv_allowed"], late_credit=s["on_wire"], late_fin=1,
+                 late_opened=0, late_other=0)
+
+    def inbound(self, frame):
+        """One frame from the computer: None when accepted, else the reason the session ends."""
+        t = frame["type"]
+        if t in ("PING", "PONG"):
+            return None
+        if t == "OPEN":
+            if frame["sid"] <= self.last_sid:
+                return "stream id not above the last one"
+            if frame["credit"] > self.window:
+                return "OPEN credit above the window"
+            if sum(1 for s in self.streams.values() if s["state"] == "linger") >= ENDED_STREAMS_MAX:
+                return "too many streams opened"
+            self.last_sid = frame["sid"]
+            s = dict(state="open", recv_allowed=self.window, on_wire=0, fin_recv=False)
+            self.streams[frame["sid"]] = s
+            if self.live() > MAX_STREAMS or self.mode == "refuse":
+                s["state"] = "open"
+                self._end(s, 4 if self.mode != "refuse" else 1, False)
+            return None
+        s = self.streams.get(frame["sid"])
+        if s is None:
+            return t + " for an unknown stream"
+        if s["state"] == "linger":
+            if t != "DATA":
+                s["late_other"] += 1
+                if s["late_other"] > ENDED_FRAMES_MAX:
+                    return "too many late frames"
+            if t == "DATA":
+                c = self.cost(len(frame["data"]))
+                if c > s["late_data"]:
+                    return "late DATA beyond the credit given"
+                s["late_data"] -= c
+            elif t == "CREDIT":
+                if frame["credit"] > s["late_credit"]:
+                    return "late CREDIT beyond what was sent"
+                s["late_credit"] -= frame["credit"]
+            elif t == "FIN":
+                if s["late_fin"] <= 0:
+                    return "late FIN twice"
+                s["late_fin"] -= 1
+            elif t == "RST":
+                del self.streams[frame["sid"]]
+            else:
+                return t + " for a stream that ended"
+            return None
+        if t == "OPENED":
+            return "OPENED to the phone"
+        if t == "DATA":
+            if s["fin_recv"]:
+                return "DATA after FIN"
+            c = self.cost(len(frame["data"]))
+            if c > s["recv_allowed"]:
+                return "DATA beyond the credit given"
+            s["recv_allowed"] -= c
+            if self.mode == "fail_write":
+                self._end(s, 6, False)
+            return None
+        if t == "CREDIT":
+            if frame["credit"] > s["on_wire"]:
+                return "CREDIT beyond what was sent"
+            s["on_wire"] -= frame["credit"]
+            return None
+        if t == "FIN":
+            if s["fin_recv"]:
+                return "second FIN"
+            s["fin_recv"] = True
+            return None
+        if t == "RST":
+            del self.streams[frame["sid"]]
+            return None
+        return "unexpected " + t
+
+    def outbound(self, step):
+        """What the phone sent (a script's 'out'): the counters that the next inbound frames are held to."""
+        o = step["out"]
+        s = self.streams.get(o.get("sid"))
+        if o["type"] == "DATA" and s is not None:
+            s["on_wire"] += self.cost(o["len"])
+        elif o["type"] == "CREDIT" and s is not None:
+            s["recv_allowed"] += o["credit"]
+        elif o["type"] == "RST" and s is not None and s["state"] != "linger":
+            return f"the script says RST for stream {o['sid']} but the model has not ended it"
+        return None
+
+
+def run_script(script):
+    where = f"relay.json script {script['name']!r}"
+    cfg = script.get("config", {})
+    m = RelayModel(cfg.get("window", 16384))
+    for i, step in enumerate(script["steps"]):
+        at = f"{where} step {i}"
+        if "in" in step:
+            raw = bytes.fromhex(step["in"])
+            f, err = relay_decode(raw)
+            for n in range(step.get("repeat", 1)):
+                if err:
+                    why = err
+                else:
+                    why = m.inbound(f)
+                want = step.get("expect")
+                last = n == step.get("repeat", 1) - 1
+                if want == "protocol_error" and last:
+                    if not why:
+                        problems.append(f"{at}: the model accepts it, the script says it ends the session")
+                    return
+                if why:
+                    problems.append(f"{at}: repetition {n}: the model ends the session ({why}), the script says it is accepted")
+                    return
+        elif "out" in step:
+            why = m.outbound(step)
+            if why:
+                problems.append(f"{at}: {why}")
+        elif "adbd" in step:
+            if step["adbd"] in ("stall", "fail_write", "refuse"):
+                m.mode = step["adbd"]
+            elif step["adbd"] != "say":
+                problems.append(f"{at}: unknown adbd action {step['adbd']!r}")
+        elif "wait_ms" not in step:
+            problems.append(f"{at}: unknown step")
+
+
+def check_scripts(doc):
+    names = set()
+    for script in doc.get("scripts", []):
+        if script["name"] in names:
+            problems.append(f"relay.json script {script['name']!r}: name used twice")
+        names.add(script["name"])
+        run_script(script)
+    if len(names) < 15:
+        problems.append("relay.json: fewer scripts than the stateful rules need")
+    for rule in ("credit_for_bytes_never_sent", "tiny_data_cost_256", "late_frames_after_a_phone_reset_are_bounded_by_bytes",
+                 "stream_ids_strictly_rising", "fifth_stream_is_reset_with_policy"):
+        if rule not in names:
+            problems.append(f"relay.json: no script {rule}")
 
 
 def check_relay():
@@ -384,8 +550,11 @@ def check_relay():
         f, err = relay_decode(bytes.fromhex(case["hex"]))
         if not err:
             problems.append(f"relay.json {case['name']!r}: decodes, but the fixture says it is an error")
+    check_scripts(doc)
     lim = doc["limits"]
-    if lim["frame_max"] != 16384 or lim["max_streams"] != 4 or lim["ping_misses"] != 2:
+    if (lim["frame_max"] != 16384 or lim["max_streams"] != 4 or lim["ping_misses"] != 2
+            or lim["frame_cost_min"] != FRAME_COST_MIN or lim["ended_streams_max"] != ENDED_STREAMS_MAX
+            or lim["ended_frames_max"] != ENDED_FRAMES_MAX):
         problems.append("relay.json: limits differ from the ones this check reads")
     text = (ROOT / "docs/PROTOCOL.md").read_text(encoding="utf-8")
     section = text[text.find("## 14."):] if "## 14." in text else ""

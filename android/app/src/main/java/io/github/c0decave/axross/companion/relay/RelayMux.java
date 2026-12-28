@@ -60,6 +60,8 @@ public final class RelayMux {
         public int streamsOpen;
         /** The most bytes a stream's receive queue held at once (queued or being written). */
         public long peakRecvQueued;
+        /** The most the whole session held queued at once, in cost units (every stream, both directions). */
+        public long peakBuffered;
         public long lastRttMs = -1;
     }
 
@@ -76,9 +78,14 @@ public final class RelayMux {
         // what we may send, and the most it can grow to
         long sendCredit;
         long peerWindow;
+        /** Cost of the DATA frames handed to the carrier and not yet given back by a CREDIT. */
+        long onWire;
+        /** Cost of the DATA frames waiting in sendQueue. */
+        long sendQueuedCost;
         // what the peer may still send us
         long recvAllowed;
         final ArrayDeque<byte[]> recvQueue = new ArrayDeque<>();
+        /** Cost (see {@link RelayLimits#cost}) of what is in recvQueue or being written. */
         long recvQueued;
         long toCredit;
         long creditPending;
@@ -126,6 +133,8 @@ public final class RelayMux {
     private final Stats stats = new Stats();
     private boolean closed;
     private boolean started;
+    /** Cost of everything queued, every stream, both directions: the session's own bound. */
+    private long buffered;
     private int lastPeerSid;
     private int nextSid = 1;
     private int lastDataSid;
@@ -189,6 +198,7 @@ public final class RelayMux {
             s.bytesIn = stats.bytesIn;
             s.bytesOut = stats.bytesOut;
             s.peakRecvQueued = stats.peakRecvQueued;
+            s.peakBuffered = stats.peakBuffered;
             s.lastRttMs = stats.lastRttMs;
             s.streamsOpen = live();
             return s;
@@ -318,12 +328,17 @@ public final class RelayMux {
                 if (s.finRecv) {
                     throw new RelayError("DATA after FIN");
                 }
-                if (f.data.length > s.recvAllowed) {
+                long cost = RelayLimits.cost(f.data.length);
+                if (cost > s.recvAllowed) {
                     throw new RelayError("DATA beyond the credit given");
                 }
-                s.recvAllowed -= f.data.length;
+                if (buffered + cost > RelayLimits.maxBufferedBytes(config.window)) {
+                    throw new RelayError("more queued than the session may hold");
+                }
+                s.recvAllowed -= cost;
                 s.recvQueue.addLast(f.data);
-                s.recvQueued += f.data.length;
+                s.recvQueued += cost;
+                charge(cost);
                 if (s.recvQueued > stats.peakRecvQueued) {
                     stats.peakRecvQueued = s.recvQueued;
                 }
@@ -335,9 +350,10 @@ public final class RelayMux {
                 if (s.state != State.OPEN) {
                     throw new RelayError("CREDIT before the stream is open");
                 }
-                if (s.sendCredit + f.credit > s.peerWindow) {
+                if (f.credit > s.onWire) {
                     throw new RelayError("CREDIT beyond what was sent");
                 }
+                s.onWire -= f.credit;
                 s.sendCredit += f.credit;
                 s.creditZeroSince = 0;
                 lock.notifyAll();
@@ -381,6 +397,16 @@ public final class RelayMux {
         if (f.credit > config.window) {
             throw new RelayError("OPEN credit above the window");
         }
+        int ended = 0;
+        for (Stream o : streams.values()) {
+            if (o.state == State.LINGER || o.state == State.RESETTING) {
+                ended++;
+            }
+        }
+        if (ended >= RelayLimits.LINGER_MAX) {
+            // (each ended stream is kept 10 s so its late frames are tolerated: no honest peer opens this many in that time)
+            throw new RelayError("too many streams opened in 10 s");
+        }
         lastPeerSid = f.sid;
         Stream s = new Stream(f.sid, clock.getAsLong());
         s.port = f.port;
@@ -392,6 +418,9 @@ public final class RelayMux {
             s.state = State.RESETTING;
             s.rstCode = Rst.POLICY;
             s.rstText = "too many streams";
+            // (the same tolerance as for any stream this side ends)
+            s.lingerData = s.recvAllowed;
+            s.lingerFin = 1;
             lock.notifyAll();
             return;
         }
@@ -411,15 +440,17 @@ public final class RelayMux {
 
     /** Late frames of a stream this side ended: tolerated within what could still be in flight. */
     private void lingering(Stream s, RelayFrame f) throws RelayError {
-        if (++s.lingerFrames > RelayLimits.LINGER_FRAMES) {
+        // (DATA is bounded by its bytes alone: an honest peer may still have a whole window of small frames in flight)
+        if (f.type != RelayFrame.DATA && ++s.lingerFrames > RelayLimits.LINGER_FRAMES) {
             throw new RelayError("too many frames for a stream that ended");
         }
         switch (f.type) {
             case RelayFrame.DATA:
-                if (f.data.length > s.lingerData) {
+                long cost = RelayLimits.cost(f.data.length);
+                if (cost > s.lingerData) {
                     throw new RelayError("DATA beyond the credit given");
                 }
-                s.lingerData -= f.data.length;
+                s.lingerData -= cost;
                 return;
             case RelayFrame.CREDIT:
                 if (f.credit > s.lingerCredit) {
@@ -520,10 +551,19 @@ public final class RelayMux {
         }
     }
 
+    private void charge(long cost) {
+        buffered += cost;
+        if (buffered > stats.peakBuffered) {
+            stats.peakBuffered = buffered;
+        }
+    }
+
     private void clearQueues(Stream s) {
+        buffered -= s.recvQueued + s.sendQueuedCost;
         s.recvQueue.clear();
         s.recvQueued = 0;
         s.sendQueue.clear();
+        s.sendQueuedCost = 0;
         s.creditPending = 0;
         s.toCredit = 0;
         s.openPending = false;
@@ -538,7 +578,7 @@ public final class RelayMux {
         }
         boolean wasOpening = s.state == State.OPENING;
         s.lingerData = s.recvAllowed;
-        s.lingerCredit = Math.max(0, s.peerWindow - s.sendCredit);
+        s.lingerCredit = s.onWire;
         s.lingerFin = 1;
         s.lingerOpened = wasOpening ? 1 : 0;
         clearQueues(s);
@@ -569,7 +609,7 @@ public final class RelayMux {
         s.lingerData = 0;
         s.lingerFin = 0;
         s.lingerOpened = 0;
-        s.lingerCredit = Math.max(0, s.peerWindow - s.sendCredit);
+        s.lingerCredit = s.onWire;
         s.lingerSince = clock.getAsLong();
         clearQueues(s);
         s.state = State.LINGER;
@@ -577,29 +617,7 @@ public final class RelayMux {
             s.pipe.close();
         }
         events.streamClosed(s.sid, 0, false);
-        trimLinger();
         lock.notifyAll();
-    }
-
-    private void trimLinger() {
-        int n = 0;
-        for (Stream s : streams.values()) {
-            if (s.state == State.LINGER) {
-                n++;
-            }
-        }
-        if (n <= RelayLimits.LINGER_MAX) {
-            return;
-        }
-        // (the oldest first: the smallest ids)
-        Iterator<Stream> it = streams.values().iterator();
-        while (it.hasNext() && n > RelayLimits.LINGER_MAX) {
-            Stream s = it.next();
-            if (s.state == State.LINGER) {
-                it.remove();
-                n--;
-            }
-        }
     }
 
     // -- the pumps ----------------------------------------------------------------------------
@@ -616,7 +634,7 @@ public final class RelayMux {
             while (true) {
                 int max;
                 synchronized (lock) {
-                    while (!closed && s.state == State.OPEN && s.sendCredit <= 0) {
+                    while (!closed && s.state == State.OPEN && s.sendCredit < RelayLimits.FRAME_COST_MIN) {
                         if (s.creditZeroSince == 0) {
                             s.creditZeroSince = clock.getAsLong();
                         }
@@ -660,8 +678,14 @@ public final class RelayMux {
                     if (closed || s.state != State.OPEN) {
                         return;
                     }
-                    s.sendCredit -= have;
+                    long cost = RelayLimits.cost(have);
+                    if (cost > s.sendCredit) {
+                        throw new IllegalStateException("credit");
+                    }
+                    s.sendCredit -= cost;
                     s.sendQueue.addLast(RelayFrame.data(s.sid, buf, 0, have));
+                    s.sendQueuedCost += cost;
+                    charge(cost);
                     s.lastActivity = clock.getAsLong();
                     lock.notifyAll();
                 }
@@ -709,8 +733,10 @@ public final class RelayMux {
                         maybeFinish(s);
                         return;
                     }
-                    s.recvQueued -= chunk.length;
-                    s.toCredit += chunk.length;
+                    long cost = RelayLimits.cost(chunk.length);
+                    s.recvQueued -= cost;
+                    buffered -= cost;
+                    s.toCredit += cost;
                     s.lastActivity = clock.getAsLong();
                     if (s.toCredit >= config.window / 4 || (s.finRecv && s.recvQueue.isEmpty())) {
                         s.creditPending += s.toCredit;
@@ -774,7 +800,6 @@ public final class RelayMux {
                 case RESETTING:
                     s.state = State.LINGER;
                     s.lingerSince = clock.getAsLong();
-                    trimLinger();
                     return RelayFrame.rst(s.sid, s.rstCode, s.rstText);
                 case OPENING:
                     if (s.openPending) {
@@ -814,6 +839,10 @@ public final class RelayMux {
                 if (s.state == State.OPEN && !s.sendQueue.isEmpty()) {
                     lastDataSid = s.sid;
                     byte[] d = s.sendQueue.pollFirst();
+                    long cost = RelayLimits.cost(d.length - 3);
+                    s.sendQueuedCost -= cost;
+                    buffered -= cost;
+                    s.onWire += cost;
                     stats.bytesOut += d.length - 3;
                     return d;
                 }

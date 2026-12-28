@@ -138,6 +138,53 @@ public class RelayFrameTest {
     }
 
     @Test
+    public void whateverTextIsGivenTheEncodersRstIsOneTheDecoderTakes() throws Exception {
+        for (int c = 0; c <= 0xffff; c++) {
+            String text = "a" + (char) c + "b";
+            RelayFrame f = RelayFrame.decode(RelayFrame.rst(1, Rst.RESET, text));
+            boolean control = c <= 0x1f || (c >= 0x7f && c <= 0x9f);
+            if (control) {
+                assertEquals("a b", f.text);
+            }
+        }
+        // (a message with a newline, as an exception's might have)
+        assertEquals("line one line two", RelayFrame.decode(RelayFrame.rst(1, Rst.RESET, "line one\nline two")).text);
+    }
+
+    @Test
+    public void controlCharactersAreExactlyC0DelAndC1() throws Exception {
+        for (int c = 0; c <= 0x2fff; c++) {
+            boolean control = c <= 0x1f || (c >= 0x7f && c <= 0x9f);
+            assertEquals("U+" + Integer.toHexString(c), control, RelayFrame.isControl((char) c));
+            if (c >= 0xd800 && c <= 0xdfff) {
+                continue;
+            }
+            byte[] body = ("a" + (char) c).getBytes(StandardCharsets.UTF_8);
+            byte[] payload = new byte[3 + 1 + body.length];
+            payload[0] = RelayFrame.RST;
+            payload[2] = 1;
+            payload[3] = (byte) Rst.RESET;
+            System.arraycopy(body, 0, payload, 4, body.length);
+            try {
+                RelayFrame.decode(payload);
+                assertEquals("U+" + Integer.toHexString(c) + " decoded", false, control);
+            } catch (RelayError e) {
+                assertEquals("U+" + Integer.toHexString(c) + " refused", true, control);
+            }
+        }
+    }
+
+    @Test
+    public void anRstTextOfThreeByteCharactersIsCutBeforeTheCharacterThatDoesNotFit() throws Exception {
+        StringBuilder s = new StringBuilder("a");
+        for (int i = 0; i < 50; i++) {
+            s.append('\u20ac');
+        }
+        RelayFrame f = RelayFrame.decode(RelayFrame.rst(1, Rst.RESET, s.toString()));
+        assertEquals(118, f.text.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    @Test
     public void anRstTextIsCutOnACharacterBoundary() throws Exception {
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < 100; i++) {

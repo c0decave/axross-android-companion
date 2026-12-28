@@ -300,7 +300,7 @@ public class RelayFlowTest {
         final Link l = link(WINDOW);
         l.pipes.verify = true;
         MemPipe[] a = open(l, 0);
-        byte[] reply = AdbGate.cnxn();
+        byte[] reply = RelayBoundTest.adbdReply();
         a[1].feed(java.util.Arrays.copyOf(reply, 10)); // (arrives in pieces)
         a[1].feed(java.util.Arrays.copyOfRange(reply, 10, reply.length));
         Link.await("reply", size(a[0], reply.length));

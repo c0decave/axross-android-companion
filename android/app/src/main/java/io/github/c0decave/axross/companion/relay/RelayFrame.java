@@ -126,7 +126,7 @@ public final class RelayFrame {
     }
 
     public static byte[] rst(int sid, int code, String text) {
-        byte[] t = text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8);
+        byte[] t = text == null ? new byte[0] : clean(text).getBytes(StandardCharsets.UTF_8);
         if (t.length > RelayLimits.RST_TEXT_MAX) {
             // (cut on a character boundary)
             int n = RelayLimits.RST_TEXT_MAX;
@@ -136,6 +136,21 @@ public final class RelayFrame {
             t = java.util.Arrays.copyOf(t, n);
         }
         return buf(RST, sid, 1 + t.length).put((byte) code).put(t).array();
+    }
+
+    /** The text as the peer's decoder takes it: every control character (see {@link #isControl}) becomes a space. */
+    static String clean(String text) {
+        StringBuilder b = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            b.append(isControl(c) ? ' ' : c);
+        }
+        return b.toString();
+    }
+
+    /** "Control character" in an RST text, exactly: U+0000..U+001F, U+007F, U+0080..U+009F. */
+    static boolean isControl(char c) {
+        return c <= 0x1f || (c >= 0x7f && c <= 0x9f);
     }
 
     public static byte[] ping(long token) {
@@ -173,7 +188,7 @@ public final class RelayFrame {
                 long credit = b.getInt() & 0xffffffffL;
                 need(type, flags == 0, "OPEN flags are reserved");
                 need(type, port != 0, "OPEN port 0");
-                need(type, credit >= 1, "OPEN credit 0");
+                need(type, credit >= RelayLimits.FRAME_COST_MIN, "OPEN credit below one frame's cost");
                 return new RelayFrame(type, sid, port, 0, credit, null, 0, null, 0);
             }
             case OPENED: {
@@ -182,7 +197,7 @@ public final class RelayFrame {
                 int first = b.get() & 0xff;
                 long credit = b.getInt() & 0xffffffffL;
                 need(type, first >= FIRST_STLS && first <= FIRST_CNXN, "OPENED first unknown");
-                need(type, credit >= 1, "OPENED credit 0");
+                need(type, credit >= RelayLimits.FRAME_COST_MIN, "OPENED credit below one frame's cost");
                 return new RelayFrame(type, sid, 0, first, credit, null, 0, null, 0);
             }
             case DATA: {
@@ -241,7 +256,7 @@ public final class RelayFrame {
             String s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(t)).toString();
             for (int i = 0; i < s.length(); i++) {
-                if (s.charAt(i) < 0x20 || s.charAt(i) == 0x7f) {
+                if (isControl(s.charAt(i))) {
                     throw new RelayError("RST text holds a control character");
                 }
             }
