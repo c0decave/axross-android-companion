@@ -92,6 +92,8 @@ fi
 python3 -I scripts/ci/test_sign_release.py
 # the helpers' dex check against crafted dex files (what d8 never writes)
 python3 -I scripts/ci/test_dexrefs.py
+# the same for the app's network rule, read from the compiled code
+python3 -I scripts/ci/test_app_dex.py
 # the loopback-only rule's check against crafted sources, then the real ones
 python3 -I scripts/ci/test_loopback_only.py
 python3 -I scripts/ci/check_loopback_only.py
@@ -191,6 +193,13 @@ if ! python3 -I scripts/ci/check_loopback_only.py --permissions "$RUNNER_TEMP/pe
     annotate error "network" "the app's network rule (loopback only) is broken: see the log"
     exit 1
 fi
+# ... and the same rule in the compiled code (what no name in a source can
+# hide): no class but LoopbackConnector refers to a socket, an address, a
+# name lookup, code loading or a URL (scripts/ci/check_app_dex.py)
+if ! python3 -I scripts/ci/check_app_dex.py "$APK"; then
+    annotate error "network" "a class other than LoopbackConnector refers to a network API in the compiled code: see the log"
+    exit 1
+fi
 MERGED=$(find android/app/build/intermediates -path '*debug*' -name AndroidManifest.xml -path '*merged_manifest*' -print -quit)
 if [ -z "$MERGED" ]; then
     annotate error "manifest" "no merged manifest found"
@@ -202,6 +211,7 @@ python3 -I scripts/ci/check_manifest.py "$MERGED"
 # start but the two allowed in the helpers, no reference from the app's own
 # classes to them; a notice with the sizes
 VERSION=$(sed -n 's/^companion\.version=//p' android/gradle.properties | head -1)
+python3 -I scripts/ci/check_app_dex.py "$RELEASE_UNSIGNED"
 python3 -I scripts/ci/check_helpers_in_apk.py "$APK" "$RELEASE_UNSIGNED" \
     "${RUNNER_TEMP:-build}/audio/axross-adb-audio-$VERSION.jar" \
     "${RUNNER_TEMP:-build}/mirror/axross-adb-mirror-$VERSION.jar" \

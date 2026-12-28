@@ -58,7 +58,7 @@ ANDROID_NET_OK = {"Uri", "LocalSocket", "LocalServerSocket", "LocalSocketAddress
 FORBIDDEN = [
     (r"\bjava\.net\b", "java.net"),
     (r"\bjavax\.net\b", "javax.net"),
-    (r"\b(Server)?SocketChannel\b|\bAsynchronous(Server)?SocketChannel\b|\bSelector\b|\bSelectionKey\b", "socket channels"),
+    (r"\bjava\.nio\.channels\.(?!(FileChannel|FileLock|Channels|ReadableByteChannel|WritableByteChannel|ClosedChannelException)\b)|\bSelectorProvider\b|\b(Server)?SocketChannel\b|\bAsynchronous(Server)?SocketChannel\b|\bSelector\b|\bSelectionKey\b", "java.nio.channels (socket channels)"),
     (r"\bokhttp3?\b", "okhttp"),
     (r"\bHttpURLConnection\b", "HttpURLConnection"),
     (r"\bHttpsURLConnection\b", "HttpsURLConnection"),
@@ -82,7 +82,18 @@ FORBIDDEN = [
     (r"\b(Https?)?URLConnection\b", "URLConnection"),
     # reaching a class without naming it, or running something else
     (r"\bClass\s*\.\s*forName\b", "Class.forName"),
-    (r"\bClassLoader\b|\bloadClass\s*\(", "a class loader"),
+    # (no \b before ClassLoader: DexClassLoader, PathClassLoader, InMemoryDexClassLoader, getClassLoader())
+    (r"ClassLoader\b|\bDexFile\b|\bdalvik\.system\b|\bloadClass\s*\(", "a class loader"),
+    # the platform's own sockets and name lookup, below java.net
+    (r"\bandroid\.system\b|(?<![\w.])Os\s*\.|\bOsConstants\b|\bStructAddrinfo\b|\bInetUnixAddress\b", "android.system (Os sockets, name lookup, exec)"),
+    (r"\bcreate(Reliable)?SocketPair\b|\bParcelFileDescriptor\s*\.\s*from(Datagram)?Socket\b", "a socket pair"),
+    (r"\bandroid\.bluetooth\b|\bBluetooth(Adapter|Device|Socket|ServerSocket|Manager|Gatt\w*)\b", "Bluetooth"),
+    # system services reached by a string or a constant, not by their class
+    (r"\bgetSystemService\s*\(\s*(?![\w.]*\.class\b)", "getSystemService by name"),
+    (r"\b(CONNECTIVITY|WIFI|WIFI_P2P|WIFI_AWARE|WIFI_RTT|NSD|DOWNLOAD|ETHERNET|VPN_MANAGEMENT|TETHERING|NETWORK_STATS|NETWORK_POLICY|BLUETOOTH)_SERVICE\b", "a network system service"),
+    (r"\b(WifiP2p|WifiAware|WifiRtt|Ethernet|Tethering|NetworkStats|VpnService)(Manager)?\b|\bVpnService\b", "a network service class"),
+    # data handed to another app that fetches it
+    (r"(?<![\w])(https?|ftp|wss?)://", "a URL literal (data for another app to fetch)"),
     (r"\bjava\.lang\.invoke\b|\bMethodHandles?\b|\bVarHandle\b", "java.lang.invoke"),
     (r"\bProxy\s*\.\s*newProxyInstance\b|\bjava\.lang\.reflect\.Proxy\b", "a dynamic proxy"),
     (r"\.\s*getClass\s*\(\s*\)\s*\.\s*get(Declared)?(Method|Constructor|Field)s?\b", "reflection on a computed class"),
@@ -93,7 +104,8 @@ FORBIDDEN = [
     (r"(?<![A-Za-z])native\s+[A-Za-z<]", "a native method"),
 ]
 # of the FORBIDDEN names, the ones the connector must not use either (the others, java.net's sockets, it needs)
-CONNECTOR_ALSO = {"android.webkit", "Apache HTTP", "URLConnection", "Class.forName", "a class loader", "java.lang.invoke",
+CONNECTOR_ALSO = {"android.system (Os sockets, name lookup, exec)", "a socket pair", "Bluetooth", "getSystemService by name",
+                  "a network system service", "a network service class", "a URL literal (data for another app to fetch)","android.webkit", "Apache HTTP", "URLConnection", "Class.forName", "a class loader", "java.lang.invoke",
                   "a dynamic proxy", "reflection on a computed class", "ProcessBuilder", "a child process",
                   "a media data source", "native code (System.load)", "a native method", "HttpURLConnection",
                   "HttpsURLConnection", "okhttp", "URL"}
@@ -111,6 +123,33 @@ NETWORK_PERMISSION_RE = re.compile(
 
 
 COMMENTS = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|//[^\n]*', re.S)
+
+
+ESCAPE = re.compile(r"(\\+)u+([0-9a-fA-F]{4})")
+# what an escape may not hide: a letter, digit or one of . _ $ (an identifier or a name)
+HIDING = re.compile(r"[A-Za-z0-9._$]")
+
+
+def normalise(text):
+    """The text as javac reads it: every \\uXXXX (with an even number of backslashes before the one that
+    starts it, JLS 3.3) replaced by its character - before comments or names are looked at, so that
+    j\\u0061va.net.Socket is java.net.Socket. (Kotlin only has them in literals: the same replacement
+    only makes a literal easier to read.)"""
+    def one(m):
+        slashes, code = m.group(1), chr(int(m.group(2), 16))
+        if len(slashes) % 2 == 0:
+            return m.group(0)
+        return slashes[:-1] + code
+    return ESCAPE.sub(one, text)
+
+
+def hidden_names(text):
+    """The \\uXXXX escapes of a letter, digit or . _ $: no reason for one in this app, a way to hide a name."""
+    out = []
+    for m in ESCAPE.finditer(text):
+        if len(m.group(1)) % 2 == 1 and HIDING.match(chr(int(m.group(2), 16))):
+            out.append(m.group(0)[len(m.group(1)) - 1:])
+    return out
 
 
 def strip(text):
@@ -168,7 +207,10 @@ def check_sources(problems):
         problems.append(f"no sources under {SOURCES or 'android/app/src'}")
     for root, path in files:
         rel = path.relative_to(root).as_posix()
-        code = strip(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        for esc in hidden_names(raw):
+            problems.append(f"{rel}: the unicode escape {esc} spells a letter, digit or name character (a way to hide a name)")
+        code = strip(normalise(raw))
         if rel == CONNECTOR and (SOURCES is not None or root == APP_MAIN):
             continue
         for pattern, name in FORBIDDEN:
@@ -186,8 +228,11 @@ def check_connector(problems):
     if not path.exists():
         # (the relay is not in this tree: nothing is allowed to open a socket at all)
         return
-    code = strip(path.read_text(encoding="utf-8"))
+    raw = path.read_text(encoding="utf-8")
+    code = strip(normalise(raw))
     name = CONNECTOR.rsplit("/", 1)[1]
+    for esc in hidden_names(raw):
+        problems.append(f"{name}: the unicode escape {esc} spells a name character")
     imports = set(re.findall(r"^\s*import\s+([\w.]+);", code, re.M))
     for imp in sorted(imports - CONNECTOR_IMPORTS):
         problems.append(f"{name}: imports {imp}, which is not on the list")

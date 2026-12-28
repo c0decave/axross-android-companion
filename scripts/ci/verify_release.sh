@@ -88,4 +88,5 @@ if diff:
     sys.exit(1)
 print(f"::notice title=release APK::its {len(a)} entries are the unsigned rebuild's, byte for byte")
 PY
+python3 -I scripts/ci/check_app_dex.py "$OUT"
 python3 -I scripts/ci/check_helpers_in_apk.py "$OUT"
