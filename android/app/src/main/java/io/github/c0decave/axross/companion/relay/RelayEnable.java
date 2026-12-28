@@ -31,9 +31,9 @@ public final class RelayEnable {
     private RelayEnable() {
     }
 
-    /** What the phone can tell of adbd from an app: only the build type (best effort, see the document). */
+    /** What the phone can tell of adbd from an app: only the build type; only `eng` is refused (userdebug is allowed, see the document). */
     public static boolean adbdLooksSecure(String buildType) {
-        return !"eng".equals(buildType) && !"userdebug".equals(buildType);
+        return !"eng".equals(buildType);
     }
 
     /**

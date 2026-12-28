@@ -90,8 +90,8 @@ Fix round 2 of the review of milestone 1.
   words of real adbd versions are to be confirmed on real phones (M0/M7).
 - **The `relay` switch** is a phone-side opt-in (`optins`, `show_optin relay`, the app's
   screen), global like the others, so buddy can map `opt_in_required` / `optin:
-  "relay"`. An app cannot read `ro.adb.secure`: `Build.TYPE` (`userdebug`/`eng`) is the
-  only signal, and `OPENED.first` 3 is the truth.
+  "relay"`. An app cannot read `ro.adb.secure`: `Build.TYPE` is the
+  only signal (only `eng` is refused; userdebug is allowed), and `OPENED.first` 3 is the truth.
 - **Texts:** the app's `about` and the store text no longer claim an encrypted relay or
   that CI "holds" the rule for something this tree does not ship (no INTERNET yet);
   README, the long README, PACKAGING and the store text say that adb's port 5555 stays

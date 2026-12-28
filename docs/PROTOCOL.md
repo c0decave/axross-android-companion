@@ -1581,10 +1581,11 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
        still needs a sealed session, which needs the pairing of one computer;
     6. adbd may not ask for authentication: `unavailable`, `data: {"reason":
        "adbd_not_secure"}`. An app cannot read `ro.adb.secure` (no API, and the loopback
-       rule forbids reflection): **the only signal it has is `Build.TYPE`**, and a
-       `userdebug` or `eng` build is treated as one whose adbd may not authenticate
-       (best effort: it may refuse a userdebug phone whose adbd does authenticate, and a
-       `user` build is not proof either). **`OPENED.first == 3` (CNXN: adbd answered
+       rule forbids reflection): **the only signal it has is `Build.TYPE`**. An `eng` build is
+       refused; `user` and `userdebug` are allowed (LineageOS and many custom ROMs ship
+       `userdebug`, and a rooted phone must keep working). **On a `userdebug` build adbd may
+       be configured without authentication and the companion cannot tell**; the adb check
+       of an OPEN still runs. `OPENED.first == 3` (CNXN: adbd answered
        without asking for authentication) is the truth, read from adbd itself: the
        computer must refuse or warn loudly on it**, whatever this check said;
     7. the computer already has two other relay sessions open (a reconnect overlaps the old

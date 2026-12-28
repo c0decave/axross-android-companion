@@ -106,9 +106,9 @@ public class RelayEnableTest {
     }
 
     @Test
-    public void adbdIsTakenForSecureOnlyOnAUserBuild() {
+    public void onlyAnEngBuildIsRefused() {
         assertTrue(RelayEnable.adbdLooksSecure("user"));
-        assertTrue(!RelayEnable.adbdLooksSecure("userdebug"));
+        assertTrue(RelayEnable.adbdLooksSecure("userdebug"));
         assertTrue(!RelayEnable.adbdLooksSecure("eng"));
     }
 

@@ -54,7 +54,7 @@ each is enforced.
   local service); it does not say who answers. A phone with such an app is a
   compromised phone, as the design says. What lowers the risk: the computer names the
   Wireless debugging port (random, TLS) rather than 5555 where it can, and after
-  `adb tcpip` checks over the carrier that the port answers before it names it - which proves that something adb-shaped answers, not who (a squatter answers too); the real mitigation is Wireless debugging's TLS port. The exact first words of real adbd versions are confirmed on real phones before the relay ships.
+  `adb tcpip` checks over the carrier that the port answers before it names it - which proves that something adb-shaped answers, not who (a squatter answers too); the real mitigation is Wireless debugging's TLS port. On a `userdebug` build adbd may run without authentication and the companion cannot tell (only `eng` is refused, `unavailable`); `OPENED.first` 3 is the truth and the computer must refuse or warn on it. The exact first words of real adbd versions are confirmed on real phones before the relay ships.
 - **Updates come from the computer.** The companion never fetches an
   update: axross-android-buddy and axross download a release on the
   computer, check `SHA256SUMS.sig` (Ed25519, the companion release key
