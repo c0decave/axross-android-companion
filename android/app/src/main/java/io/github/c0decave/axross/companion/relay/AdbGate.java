@@ -1,7 +1,7 @@
 package io.github.c0decave.axross.companion.relay;
 
 import java.io.IOException;
-import java.net.SocketTimeoutException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
@@ -64,7 +64,7 @@ public final class AdbGate implements Acceptor {
         Pipe pipe;
         try {
             pipe = connector.connect(LoopbackConnector.HOST, port, timeoutMs);
-        } catch (SocketTimeoutException e) {
+        } catch (InterruptedIOException e) {
             throw new Refusal(Rst.TIMEOUT, "connect timed out");
         } catch (IOException e) {
             throw new Refusal(Rst.REFUSED, "connection refused");
@@ -88,7 +88,7 @@ public final class AdbGate implements Acceptor {
         Pipe p;
         try {
             p = connector.connect(LoopbackConnector.HOST, port, timeoutMs);
-        } catch (SocketTimeoutException e) {
+        } catch (InterruptedIOException e) {
             throw new Refusal(Rst.TIMEOUT, "connect timed out");
         } catch (IOException e) {
             throw new Refusal(Rst.REFUSED, "connection refused");
@@ -111,7 +111,7 @@ public final class AdbGate implements Acceptor {
                 throw new Refusal(Rst.NOT_ADB, "the reply is not adb");
             }
             return first;
-        } catch (SocketTimeoutException e) {
+        } catch (InterruptedIOException e) {
             throw new Refusal(Rst.NOT_ADB, "no adb reply in time");
         } catch (IOException e) {
             throw new Refusal(Rst.NOT_ADB, "no adb reply");
