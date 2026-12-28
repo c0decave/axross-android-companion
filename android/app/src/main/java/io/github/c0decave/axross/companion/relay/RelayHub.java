@@ -120,6 +120,15 @@ public final class RelayHub {
         this.log = log;
     }
 
+    /** Whether the notice can be seen; a check that fails counts as "no" (the relay is not offered without its notice). */
+    private boolean notificationsShown() {
+        try {
+            return notificationsOn.getAsBoolean();
+        } catch (RuntimeException failed) {
+            return false;
+        }
+    }
+
     /** The phone's switch "relay" (hello advertises the capability only while it is on). */
     public boolean switchOn() {
         return switchOn.getAsBoolean();
@@ -154,7 +163,7 @@ public final class RelayHub {
             st.relayEnabled = entries.containsKey(s);
             st.switchOn = switchOn.getAsBoolean();
             st.pinCurrent = s.pinCurrent();
-            st.notificationsOn = notificationsOn.getAsBoolean();
+            st.notificationsOn = notificationsShown();
             st.adbdSecure = RelayEnable.adbdLooksSecure(buildType);
             st.otherRelaySessions = entries.containsKey(s) ? entries.size() - 1 : entries.size();
             RelayConfig config = RelayEnable.check(params, st);
@@ -163,7 +172,7 @@ public final class RelayHub {
                 @Override
                 public boolean allowed() {
                     // (every OPEN: the switch, the pairing this session was sealed with, the notice)
-                    if (!notificationsOn.getAsBoolean()) {
+                    if (!notificationsShown()) {
                         // (a relay that runs without its notice ends: fire() does it, now, not at the next refresh)
                         poke();
                         return false;

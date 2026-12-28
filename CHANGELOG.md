@@ -8,6 +8,22 @@ the phone's user turns the switch "adb relay" on.
 
 Milestone 2, the Android glue:
 
+Fix round 2 (review of milestone 2):
+
+- A session that closes between the pin check and the relay's registration no longer
+  leaves a ghost relay (it held a slot and made the notice lie): `Session.attachRelay` is
+  atomic against `close`, and an ended relay leaves the hub by itself.
+- The fingerprint is defined in PROTOCOL.md section 13 (SHA-256 of the raw 65-byte key,
+  first 12 hex, groups of four) with vectors in `protocol/fixtures/fingerprint.json`;
+  SECURITY.md says it is a label that tells computers apart, not an authenticator.
+- Section 14 resolves the contract's ambiguities: the bare `forgotten` of a sealed session
+  that is no relay, what `RST(policy)` means (a refusal of one OPEN, never the reason), the
+  `fgs_timeout` backoff (30, 120, 600 s, 3 tries), `stopped` per phone, and the three
+  unpinned order pairs of `relay.enable` (cases added; `check_protocol.py` pins every pair).
+- `relay/ConsentRules`: the forget, switch, notice-action and notice-visibility rules are
+  plain Java with a JVM test; a failing notifications check refuses the relay instead of
+  throwing.
+
 - **INTERNET is in the manifest** - the one network permission, for the relay's one
   connect to 127.0.0.1. The manifest comment, `check_manifest.py` (now: INTERNET
   required, no other network permission), `build.sh` and `verify_release.sh` say it;

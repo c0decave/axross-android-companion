@@ -136,6 +136,20 @@ public class RelayConsentTest {
         assertEquals(2, r.hub.sessions());
     }
 
+    @Test
+    public void aFailingNotificationsCheckIsAnAnswerNotAnException() throws Exception {
+        SealedRig r = rig();
+        SealedRig.Client c = r.connect().sealed();
+        r.notificationsThrow = true;
+        Map<String, Object> a = c.enableRelay();
+        assertEquals(Json.write(a), "unavailable", c.errorCode(a));
+        assertEquals("notifications_off", c.errorData(a).get("reason"));
+        assertEquals(0, r.hub.sessions());
+        assertTrue(c.session.isOpen());
+        r.notificationsThrow = false;
+        assertEquals(Boolean.TRUE, c.enableRelay().get("ok"));
+    }
+
     // -- G8: the contract's words, read from the fixtures buddy reads -------------------------------------
 
     @SuppressWarnings("unchecked")

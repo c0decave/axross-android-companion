@@ -103,6 +103,8 @@ final class SealedRig implements AutoCloseable {
     final FakeAdbd adbd = new FakeAdbd();
     final AtomicBoolean switchOn = new AtomicBoolean(true);
     final AtomicBoolean notificationsOn = new AtomicBoolean(true);
+    /** The notifications check itself fails (the NotificationManager throws). */
+    volatile boolean notificationsThrow;
     final AtomicInteger changes = new AtomicInteger();
     volatile int lastSessions;
     volatile int lastStreams;
@@ -128,6 +130,9 @@ final class SealedRig implements AutoCloseable {
         }, new java.util.function.BooleanSupplier() {
             @Override
             public boolean getAsBoolean() {
+                if (notificationsThrow) {
+                    throw new SecurityException("the NotificationManager failed");
+                }
                 return notificationsOn.get();
             }
         }, buildType, new java.util.function.LongSupplier() {
