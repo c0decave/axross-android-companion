@@ -67,6 +67,10 @@ Fix round 1 of the review of milestone 2:
   The Android 16 local-network sentence is marked unconfirmed.
 - **A flaky test fixed** (F7): `RelayBoundaryTest` waits for the OPENED frame before it
   blocks the sink.
+- **Tests:** `RelayConsentTest` (F1-F4 over a real sealed Session), `test_check_manifest.py`
+  (planted permissions), `test_consent_glue.py` (the glue's forget/Stop/dismiss rules, read from
+  the sources: Context and notifications cannot run on the JVM); each was mutated and fails
+  without its fix.
 - The computer's key is shown in groups of four (`3f2a 91bc 07de`) on the pairing screen
   and in the notification. Naming the computer (a label at pairing) is left for later: the
   pairing has no name that is not the computer's own claim.
