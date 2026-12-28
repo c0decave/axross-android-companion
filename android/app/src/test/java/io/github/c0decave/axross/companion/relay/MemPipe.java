@@ -1,0 +1,168 @@
+package io.github.c0decave.axross.companion.relay;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayDeque;
+
+/** A Pipe in memory: what the "socket" says is fed in, what is written to it is kept; can be slowed, stopped or broken. */
+final class MemPipe implements Pipe {
+    private final ArrayDeque<byte[]> inbox = new ArrayDeque<>();
+    private byte[] current;
+    private int currentAt;
+    private boolean eof;
+    private boolean aborted;
+    private boolean closed;
+    private boolean outShut;
+    private long allowance = Long.MAX_VALUE;
+    private IOException writeFail;
+    private final ByteArrayOutputStream written = new ByteArrayOutputStream();
+    private long consumed;
+    private int timeoutMs;
+
+    /** Bytes the "socket" delivers to the relay. */
+    synchronized void feed(byte[] b) {
+        inbox.addLast(b.clone());
+        notifyAll();
+    }
+
+    synchronized void eof() {
+        eof = true;
+        notifyAll();
+    }
+
+    /** Writes block unless allowed: {@code allow(n)} lets n more bytes through. */
+    synchronized void stopWrites() {
+        allowance = 0;
+    }
+
+    synchronized void allow(long n) {
+        allowance = allowance == Long.MAX_VALUE ? n : allowance + n;
+        notifyAll();
+    }
+
+    synchronized void allowAll() {
+        allowance = Long.MAX_VALUE;
+        notifyAll();
+    }
+
+    synchronized void failWrites(IOException e) {
+        writeFail = e;
+        notifyAll();
+    }
+
+    synchronized byte[] written() {
+        return written.toByteArray();
+    }
+
+    synchronized long writtenCount() {
+        return written.size();
+    }
+
+    /** Bytes the relay has read out of this pipe. */
+    synchronized long consumed() {
+        return consumed;
+    }
+
+    synchronized boolean aborted() {
+        return aborted;
+    }
+
+    synchronized boolean closed() {
+        return closed;
+    }
+
+    synchronized boolean outputShut() {
+        return outShut;
+    }
+
+    @Override
+    public synchronized int read(byte[] b, int off, int len) throws IOException {
+        while (true) {
+            if (aborted) {
+                throw new IOException("aborted");
+            }
+            if (current == null && !inbox.isEmpty()) {
+                current = inbox.pollFirst();
+                currentAt = 0;
+            }
+            if (current != null) {
+                int n = Math.min(len, current.length - currentAt);
+                System.arraycopy(current, currentAt, b, off, n);
+                currentAt += n;
+                consumed += n;
+                if (currentAt == current.length) {
+                    current = null;
+                }
+                return n;
+            }
+            if (eof) {
+                return -1;
+            }
+            try {
+                if (timeoutMs > 0) {
+                    long t0 = System.nanoTime();
+                    wait(timeoutMs);
+                    if (System.nanoTime() - t0 >= timeoutMs * 1_000_000L && inbox.isEmpty() && !eof && !aborted) {
+                        throw new java.net.SocketTimeoutException("read timed out");
+                    }
+                } else {
+                    wait();
+                }
+            } catch (InterruptedException e) {
+                throw new IOException("interrupted");
+            }
+        }
+    }
+
+    @Override
+    public synchronized void write(byte[] b, int off, int len) throws IOException {
+        long done = 0;
+        while (done < len) {
+            if (aborted || closed) {
+                throw new IOException("closed");
+            }
+            if (writeFail != null) {
+                throw writeFail;
+            }
+            long n = Math.min(len - done, allowance);
+            if (n > 0) {
+                written.write(b, off + (int) done, (int) n);
+                done += n;
+                if (allowance != Long.MAX_VALUE) {
+                    allowance -= n;
+                }
+                continue;
+            }
+            try {
+                wait();
+            } catch (InterruptedException e) {
+                throw new IOException("interrupted");
+            }
+        }
+    }
+
+    @Override
+    public synchronized void shutdownOutput() throws IOException {
+        if (aborted || closed) {
+            throw new IOException("closed");
+        }
+        outShut = true;
+    }
+
+    @Override
+    public synchronized void setReadTimeout(int ms) {
+        timeoutMs = ms;
+    }
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        notifyAll();
+    }
+
+    @Override
+    public synchronized void abort() {
+        aborted = true;
+        notifyAll();
+    }
+}
