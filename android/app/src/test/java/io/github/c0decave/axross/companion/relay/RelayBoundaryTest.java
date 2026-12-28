@@ -121,6 +121,14 @@ public class RelayBoundaryTest {
         try {
             r.open(1, w);
             MemPipe p = r.pipes.pipe(0);
+            // (open() returns when the mux has OPENED the stream, not when the OPENED frame is out: wait for the
+            // frame, or the writer sticks in OPENED and no DATA frame ever reaches the sink)
+            await("the OPENED frame is out", new Callable<Boolean>() {
+                @Override
+                public Boolean call() throws Exception {
+                    return r.sentType(RelayFrame.OPENED);
+                }
+            });
             r.block = true; // the writer sticks in the first DATA frame it takes
             p.feed(new byte[w * 40]);
             await("the first DATA frame is in the sink", new Callable<Boolean>() {
