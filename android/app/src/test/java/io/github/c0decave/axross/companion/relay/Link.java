@@ -165,6 +165,37 @@ final class Link implements AutoCloseable {
         computer.tick();
     }
 
+    /**
+     * Waits until every PING sent either way has its PONG delivered: after {@link #advance} a PONG can still be in
+     * the other side's writer thread, and a tick that finds a PING unanswered counts a miss instead of sending the
+     * next PING (a test that steps the clock in small steps must not outrun the threads).
+     */
+    void settle() throws Exception {
+        long end = System.nanoTime() + 10_000_000_000L;
+        int last = -1;
+        int stable = 0;
+        while (stable < 4) {
+            int total = toPhone.size() + toComputer.size();
+            boolean balanced = count(toPhone, RelayFrame.PING) <= count(toComputer, RelayFrame.PONG)
+                    && count(toComputer, RelayFrame.PING) <= count(toPhone, RelayFrame.PONG);
+            // (balanced AND quiet for a few polls: a PING that is still being queued shows in no tap yet)
+            stable = balanced && total == last ? stable + 1 : 0;
+            last = total;
+            if (System.nanoTime() > end) {
+                throw new AssertionError("timed out waiting for every PING to be answered");
+            }
+            Thread.sleep(5);
+        }
+    }
+
+    private static int count(List<RelayFrame> frames, int type) {
+        int n = 0;
+        for (RelayFrame f : new ArrayList<>(frames)) {
+            n += f.type == type ? 1 : 0;
+        }
+        return n;
+    }
+
     /** Polls until the condition holds (real time, 10 s at most). */
     static void await(String what, java.util.concurrent.Callable<Boolean> cond) throws Exception {
         long end = System.nanoTime() + 10_000_000_000L;

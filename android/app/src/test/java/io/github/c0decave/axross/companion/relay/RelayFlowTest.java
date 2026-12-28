@@ -392,7 +392,7 @@ public class RelayFlowTest {
         // time passes in steps small enough for the PINGs to be answered
         for (int i = 0; i < 40 && !l.computerLog.has("closed 1 2"); i++) {
             l.advance(5_000);
-            Thread.sleep(15);
+            l.settle();
         }
         assertTrue(l.computerLog.has("closed 1 2") || l.phoneLog.has("closed 1 2"));
         assertFalse(l.computer.isClosed());
@@ -446,6 +446,8 @@ public class RelayFlowTest {
             a[1].feed(new byte[] {1});
             Thread.sleep(30);
             l.advance(10_000);
+            // (the next round's tick must find the last PING answered)
+            l.settle();
         }
         // (the last PING may still be in the writer thread: wait for it, never sleep)
         Link.await("three pings", new Callable<Boolean>() {
