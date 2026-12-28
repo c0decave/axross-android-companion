@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private Switch shareSwitch;
     private Switch notificationsSwitch;
     private Switch keepAwakeSwitch;
+    private Switch relaySwitch;
     private Switch chatCopySwitch;
     private final java.util.Map<String, android.widget.CheckBox> mirrorBoxes = new java.util.LinkedHashMap<>();
     /** refresh() sets the switches: not a change by the user. */
@@ -212,6 +213,8 @@ public final class MainActivity extends Activity {
         box.addView(notificationsSwitch);
         keepAwakeSwitch = optInSwitch(R.string.optin_keep_awake, OptIns.KEEP_AWAKE, pad);
         box.addView(keepAwakeSwitch);
+        relaySwitch = optInSwitch(R.string.optin_relay, OptIns.RELAY, pad);
+        box.addView(relaySwitch);
         TextView mirrorNote = new TextView(this);
         mirrorNote.setText(R.string.mirror_note);
         mirrorNote.setPadding(0, pad / 4, 0, 0);
@@ -280,6 +283,7 @@ public final class MainActivity extends Activity {
         switches.put(OptIns.NOTIFICATIONS, notificationsSwitch);
         switches.put(OptIns.KEEP_AWAKE, keepAwakeSwitch);
         switches.put(OptIns.CHAT_COPY, chatCopySwitch);
+        switches.put(OptIns.RELAY, relaySwitch);
 
         scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -407,6 +411,7 @@ public final class MainActivity extends Activity {
         notificationsSwitch.setChecked(OptIns.on(this, OptIns.NOTIFICATIONS));
         keepAwakeSwitch.setChecked(OptIns.on(this, OptIns.KEEP_AWAKE));
         chatCopySwitch.setChecked(OptIns.on(this, OptIns.CHAT_COPY));
+        relaySwitch.setChecked(OptIns.on(this, OptIns.RELAY));
         java.util.List<String> mirrored = OptIns.mirrored(this);
         for (java.util.Map.Entry<String, android.widget.CheckBox> e : mirrorBoxes.entrySet()) {
             e.getValue().setChecked(mirrored.contains(e.getKey()));

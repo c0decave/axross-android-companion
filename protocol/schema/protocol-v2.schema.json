@@ -536,7 +536,8 @@
   "gesture_failed",
   "expired",
   "focus_changed",
-  "unavailable"
+  "unavailable",
+  "denied"
  ],
  "x-error-data": {
   "sms.status": {
@@ -3724,6 +3725,14 @@
     "keep_awake": {
      "type": "boolean",
      "description": "review 4"
+    },
+    "chat_copy": {
+     "type": "boolean",
+     "description": "revision 5"
+    },
+    "relay": {
+     "type": "boolean",
+     "description": "revision 6: the sealed adb relay (section 14); global, set only by the phone's user"
     }
    },
    "required": [

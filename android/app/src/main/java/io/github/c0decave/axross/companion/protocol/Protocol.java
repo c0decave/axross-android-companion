@@ -101,7 +101,10 @@ public final class Protocol {
             // review 4: the screen kept on while the computer controls it
             "keep_awake",
             // revision 5: the SMS apps' chat notifications kept (RCS), encrypted
-            "chat_copy"));
+            "chat_copy",
+            // revision 6: the sealed adb relay (section 14); global like the others, and only the
+            // phone's user can turn it on
+            "relay"));
 
     /** The events a session can subscribe to. */
     public static final List<String> SUBSCRIBABLE = Collections.unmodifiableList(Arrays.asList(

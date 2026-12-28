@@ -31,6 +31,8 @@ final class OptIns {
      * encrypted, on the phone for the computer (ChatCopy); off deletes them.
      */
     static final String CHAT_COPY = "chat_copy";
+    /** Revision 6: the paired computer may use the sealed adb relay (docs/PROTOCOL.md, section 14). */
+    static final String RELAY = "relay";
     private static final String MIRRORED = "mirrored";
     private static final String PREFS = "optins";
 
