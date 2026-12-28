@@ -42,15 +42,23 @@ each is enforced.
   `adb tcpip` is on. `hello` offers the capability `relay` only while the switch is on;
   `relay.enable` with it off answers `opt_in_required` (`optin: "relay"`); the switch is
   also read at every OPEN, so turning it off refuses new connections at once and ends
-  the running ones (RST with the reason `shutdown`, then the session closes with
-  `relay_shutdown`). Forgetting the paired computer ends every relay too.
-- **While a relay runs the phone says so.** The service's notification (not dismissible,
-  it is the foreground service's) names the paired computer by the key's fingerprint
+  the running ones (RST `shutdown` whose text is the reason, then `session.closing` with
+  `relay_switched_off`; Stop, Turn off, forgetting, a timeout and blocked notifications each
+  have their own reason, docs/PROTOCOL.md section 14, and the computer must not reconnect by
+  itself after Stop, Turn off or forgetting). **Forgetting the paired computer turns the
+  switch off** and closes every session sealed with its key at once (reason `forgotten`);
+  the switch never carries over to the next computer, and a session sealed before the forget
+  gets no relay (`denied`, also checked at every OPEN).
+- **While a relay runs the phone says so.** The service's notification names the paired computer by the key's fingerprint
   (the phone knows no host name), counts the adb connections open, and has **Stop** (every
   connection ends with RST `shutdown`, then the relay sessions; the switch stays on) and
   **Turn off** (the switch). At most two relay sessions exist for the paired computer
   (`busy`, reason `relay_sessions`): a reconnect overlaps the old session's last moments,
-  nothing more.
+  nothing more. The notification **can be swiped away on Android 14+**; the relay then keeps
+  running and the notification is posted again at once (and every 30 s), so the notice and
+  Stop stay reachable. With notifications blocked (or the app's connection channel) the relay
+  is refused (`unavailable`, `notifications_off`) and one that runs ends: it never runs
+  unseen.
 - **Builds.** `relay.enable` is refused (`unavailable`, `adbd_not_secure`) only on an
   `eng` build. An app cannot read `ro.adb.secure`; a `userdebug` phone may run adbd
   without authentication, the companion cannot tell and says so in the document and the

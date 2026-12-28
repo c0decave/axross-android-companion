@@ -43,6 +43,34 @@ Milestone 2, the Android glue:
   task killers, the notification and the wake lock themselves; a sealed relay held past
   Android 15's limit. docs/ARCHITECTURE.md, "The relay's lifecycle".
 
+Fix round 1 of the review of milestone 2:
+
+- **A session sealed before "Forget the paired computer" gets no relay** (F1): `relay.enable`
+  and every OPEN check that the key the session was sealed with is still the pinned one
+  (`denied`). Forgetting closes every sealed session at once, relays with RST `forgotten`.
+- **Forgetting turns the relay switch off** (F2, reverses the earlier decision): the consent
+  was for that computer and never carries over to the next. The screen, SECURITY.md and
+  PROTOCOL.md say so.
+- **No relay with notifications blocked** (F3): `relay.enable` answers `unavailable`,
+  `notifications_off`, with a message buddy shows; the OPEN checks it too and a relay that
+  runs when they are blocked ends with that reason. The switch screen says it.
+- **Distinct end reasons** (F4): `stopped_by_user`, `switched_off`, `forgotten`,
+  `fgs_timeout`, `notifications_off`, `shutdown` - the text of every stream's RST and
+  `session.closing` `relay_<reason>`; section 14 and the fixtures (`end_reasons`) hold them,
+  and say that buddy must NOT reconnect by itself after `stopped_by_user`, `switched_off` or
+  `forgotten`.
+- **The notification is dismissible on Android 14+** (F5): the docs said it was not. It is
+  posted again at once (delete intent) and at every refresh while a relay runs.
+- **Permission checks are allow-lists** (F6): `build.sh` and `verify_release.sh` call
+  `check_manifest.py --permissions` (exactly the manifest's list), `ACCESS_LOCAL_NETWORK`
+  and the other network-ish permissions fail; planted cases in `test_check_manifest.py`.
+  The Android 16 local-network sentence is marked unconfirmed.
+- **A flaky test fixed** (F7): `RelayBoundaryTest` waits for the OPENED frame before it
+  blocks the sink.
+- The computer's key is shown in groups of four (`3f2a 91bc 07de`) on the pairing screen
+  and in the notification. Naming the computer (a label at pairing) is left for later: the
+  pairing has no name that is not the computer's own claim.
+
 Milestone 1, the protocol and connector.
 
 Fix round 1 of the review of milestone 1.

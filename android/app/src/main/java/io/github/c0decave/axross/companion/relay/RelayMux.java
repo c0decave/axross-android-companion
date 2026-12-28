@@ -938,13 +938,19 @@ public final class RelayMux {
      * out), then the session ends.
      */
     public void shutdown() {
+        shutdown(RelayEnd.SHUTDOWN);
+    }
+
+    /** As {@link #shutdown()}; {@code reason} (a {@link RelayEnd} constant) is the RST's text and the session's end reason. */
+    public void shutdown(String reason) {
+        reason = RelayEnd.of(reason);
         synchronized (lock) {
             if (closed) {
                 return;
             }
             for (Stream s : new ArrayList<>(streams.values())) {
                 if (s.state == State.CONNECTING || s.state == State.OPENING || s.state == State.OPEN) {
-                    resetLocked(s, Rst.SHUTDOWN, "the app is stopping");
+                    resetLocked(s, Rst.SHUTDOWN, reason);
                 }
             }
             long wallEnd = System.nanoTime() + 2_000_000_000L;
@@ -957,7 +963,7 @@ public final class RelayMux {
                 }
             }
         }
-        die("shutdown", "stopped", Rst.SHUTDOWN);
+        die(reason, "stopped", Rst.SHUTDOWN);
     }
 
     private boolean anyResetting() {

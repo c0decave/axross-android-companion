@@ -16,6 +16,7 @@ import io.github.c0decave.axross.companion.protocol.Json;
 import io.github.c0decave.axross.companion.protocol.PeerPolicy;
 import io.github.c0decave.axross.companion.protocol.Protocol;
 import io.github.c0decave.axross.companion.protocol.Session;
+import io.github.c0decave.axross.companion.relay.RelayHub;
 import io.github.c0decave.axross.companion.protocol.Tokens;
 import java.io.IOException;
 import java.io.InputStream;
@@ -272,6 +273,24 @@ public final class CompanionService extends Service {
         };
     }
 
+    /**
+     * The paired computer was forgotten (on the phone's screen, or by the computer over its sealed session):
+     * every relay and every other sealed session ends at once, with the reason {@code forgotten}. On a worker: it
+     * waits for the relays' RSTs to go out.
+     */
+    void pairingForgotten() {
+        final RelayGlue r = relay;
+        final ExecutorService w = workers;
+        if (w == null || w.isShutdown()) {
+            return;
+        }
+        try {
+            w.execute(() -> RelayHub.pairingForgotten(r == null ? null : r.hub(), sessions));
+        } catch (RuntimeException stopping) {
+            // (the service is stopping: every session ends anyway)
+        }
+    }
+
     /** Called by the backend when a session has ended. */
     void sessionClosed(Session session) {
         if (sessions.remove(session)) {
@@ -373,7 +392,7 @@ public final class CompanionService extends Service {
         final RelayGlue r = relay;
         if (r != null && r.hub().sessions() > 0) {
             Thread ending = new Thread(() -> {
-                r.shutdown();
+                r.shutdown(reason);
                 closeAll(reason);
             }, "axross-relay-stop");
             ending.setDaemon(true);

@@ -1498,6 +1498,10 @@ vector in `protocol/fixtures/secure.json` is computed by both.
      that begins and cancels unseen is stopped by the third. `pair.forget {}`
      works only on a sealed session; the phone's own screen has a "Forget the
      paired computer" button (the way out when the computer's key is lost).
+     Either way the phone **closes every sealed session at once** (after the answer of
+     `pair.forget`), with `session.closing` `reason` `forgotten` (the relays: section
+     14), and turns the adb relay's switch off. A session that is not sealed stays
+     (a pairing may run in it).
      The phone's own "No" ends the pairing at once (the computer's later
      `pair.confirm` is answered `denied`) and counts as a failed one; the
      failed count starts again after a pairing that worked, after the lockout,
@@ -1571,14 +1575,20 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
     `protocol/fixtures/relay.json`, `enable`, read by both sides):
     1. before `hello` and `auth` are done: `handshake_required` (the session is closed);
     2. a parameter that is wrong, as above: `bad_request` (`field`);
-    3. the session is not sealed: `denied` (section 13: no relay on an unsealed session);
+    3. the session is not sealed: `denied` (section 13: no relay on an unsealed session). Also
+       `denied`: **the session was sealed with a key that is not the pinned one any more** (the
+       pairing was forgotten, or another computer paired since). The phone asks this at
+       `relay.enable` and again at every OPEN (a new OPEN of such a session is refused with
+       `RST(policy)`); forgetting the pairing also closes the session at once (below);
     4. this session did `relay.enable` already: `busy`, `data: {"reason": "already_enabled"}`
        (nothing changes: the first agreement stands);
     5. the phone's switch "adb relay" is off: `opt_in_required`, `data: {"optin": "relay"}`.
        The switch is **global**, like the other switches (hello's and `status`'s `optins`
        list it as `relay`, `optins.changed` carries it, `ShellStartActivity`'s
        `show_optin relay` shows it); only the phone's user turns it on. A relay session
-       still needs a sealed session, which needs the pairing of one computer;
+       still needs a sealed session, which needs the pairing of one computer.
+       **Forgetting the paired computer turns the switch off**: the consent was for that
+       computer and never carries over to the next one (`optins.changed` says so);
     6. adbd may not ask for authentication: `unavailable`, `data: {"reason":
        "adbd_not_secure"}`. An app cannot read `ro.adb.secure` (no API, and the loopback
        rule forbids reflection): **the only signal it has is `Build.TYPE`**. An `eng` build is
@@ -1588,7 +1598,13 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
        of an OPEN still runs. `OPENED.first == 3` (CNXN: adbd answered
        without asking for authentication) is the truth, read from adbd itself: the
        computer must refuse or warn loudly on it**, whatever this check said;
-    7. the computer already has two other relay sessions open (a reconnect overlaps the old
+    7. notifications are blocked on the phone (the app's notifications are off, or, on
+       Android 13+, `POST_NOTIFICATIONS` is not granted, or the "connection" channel is
+       blocked): `unavailable`, `data: {"reason": "notifications_off"}`, message
+       "notifications are off on the phone; the relay needs its notice and Stop button". The
+       notice (what runs, and Stop) is the phone's statement of the relay; without it the relay
+       is not offered. buddy shows the message and asks the user to turn notifications on;
+    8. the computer already has two other relay sessions open (a reconnect overlaps the old
        session's last moments, so one is expected; a third is not): `busy`, `data:
        {"reason": "relay_sessions"}`. A connection beyond the companion's
        `MAX_SESSIONS` is refused before any request (the socket is closed), so
@@ -1601,6 +1617,9 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
   `relay.*` is served (one job per session; anything else, `subscribe` included, is
   answered `denied`). A relay session counts as one of the
   `MAX_SESSIONS`.
+- The phone reads the two conditions of rules 5 and 7 again at **every OPEN** (the switch and
+  the notifications; a new OPEN while one is off is refused with `RST(policy)`) and a relay that
+  runs when the notifications are blocked **ends** (reason `notifications_off`, below).
 
 ### Relay frames
 
@@ -1705,7 +1724,7 @@ socket error on either leg), 7 `shutdown` (the app is stopping), 8 `protocol`, 9
 | half-closed for 10 s with no data in either direction | `RST(timeout)` |
 | data waits for credit longer than `max(30 s, 3 * silence_ms)` while PONGs still arrive, or a socket write takes that long | `RST(timeout)` |
 | OPEN without OPENED (or RST) in 10 s | `RST(timeout)` |
-| the app stops, the user taps Stop | `RST(shutdown)` on every stream, then the session closes |
+| the app stops, the user taps Stop | `RST(shutdown)` on every stream (its text says why, see "Why the phone ended the relay"), then the session closes |
 
 After a side sends `RST`, frames of that stream that were already in flight are tolerated,
 within bounds, **in bytes**: DATA up to the credit it had granted and not yet seen used
@@ -1730,19 +1749,54 @@ does a stream end *cleanly* (FIN) that did not:
 
 | On the phone | What the computer sees |
 |---|---|
-| Stop in the notification, the switch turned off, the paired computer forgotten, the service stopped in an orderly way (the user, `fgs_timeout`) | `RST(shutdown)` for every stream, then `session.closing` with `reason` `relay_shutdown`, then the carrier's end. The computer says "the phone stopped the relay" |
+| Stop in the notification, the switch turned off, the paired computer forgotten, notifications blocked, the service stopped in an orderly way (the user, `fgs_timeout`) | `RST(shutdown)` for every stream **with the reason as its text**, then `session.closing` with `reason` `relay_<reason>`, then the carrier's end. The reasons are told apart (next section). The computer says "the phone stopped the relay" and why |
 | the app's process is killed (low memory, Force stop, a vendor's task killer, a crash) | no frame at all, but the carrier's adb stream closes at once (adbd sees the phone-side socket go): EOF without FIN or RST. Every stream is a reset toward the adb server (`transport_ended`); the loopback sockets to adbd close with the process, so adbd drops the inner transport too. No data in flight is reported as done |
 | the app is alive but frozen or cut off (Doze, a cached-app freezer, the carrier stuck) | nothing arrives: the computer's PING goes unanswered, two misses end the session (`dead_peer`): about 22 s with the default `silence_ms` of 10 s. A phone that cannot write to a stuck carrier closes it after 60 s (the session's slow-reader rule) |
 | the computer's relay frames break a rule | `session.closing` `protocol_error`, every stream reset |
 | a limit: more than 2 relay sessions for the paired computer | `relay.enable` answers `busy`, `data.reason` `relay_sessions`; nothing else changes |
 
-The relay is never restarted by the phone: `START_NOT_STICKY`, no boot receiver. After any
-row above the computer starts the service again (`am start-foreground-service` over its
-carrier, with a fresh token), opens a new session, does `secure.begin` and `relay.enable`
+### Why the phone ended the relay
+
+The phone says why in two places, the same word in both: the **text** of the `RST(shutdown)`
+of every stream, and the `session.closing` event's `reason`, which is `relay_` plus the word.
+Fixtures: `protocol/fixtures/relay.json`, `end_reasons`.
+
+| reason | what happened on the phone | the computer may start the relay again by itself |
+|---|---|---|
+| `stopped_by_user` | the user tapped **Stop** in the notice (the switch stays on) | **no** |
+| `switched_off` | the user turned the switch off (the screen's, or the notice's Turn off) | **no** |
+| `forgotten` | the user forgot the paired computer on the phone (or the computer did, `pair.forget`). The switch goes off with it, every other sealed session of that computer also closes with `session.closing` `reason` `forgotten` | **no** |
+| `fgs_timeout` | Android ended the foreground service's time | yes, after the usual backoff |
+| `notifications_off` | notifications were blocked while the relay ran (it needs its notice and Stop) | no use: `relay.enable` answers `unavailable`, `notifications_off`, until the user turns them on |
+| `shutdown` | any other orderly end (the service stops) | yes |
+
+**buddy must NOT reconnect the relay by itself after `stopped_by_user`, `switched_off` or `forgotten`:
+the user said "not now" or "not this computer" on the phone. It brings the relay up again only when the
+user acts again on the computer** (asks for adb through the phone, or starts the relay by hand).
+An automatic retry after Stop would make Stop a pause of a few seconds. This rule is normative for
+every client. An unknown reason (a newer phone) is treated as `shutdown`.
+
+### After the phone's side went away
+
+The relay is never restarted by the phone: `START_NOT_STICKY`, no boot receiver. After a row
+above that allows it, the computer starts the service again (`am start-foreground-service` over
+its carrier, with a fresh token), opens a new session, does `secure.begin` and `relay.enable`
 again, and opens new streams; a stream is never resumed. If the switch was turned off,
 `relay.enable` answers `opt_in_required` and the computer opens the screen at the switch
-(`show_optin relay`). Stop leaves the switch on: the computer may bring the relay up again
-at once, which is why Stop is the user's "now" and "Turn off" is the user's "not again".
+(`show_optin relay`). Stop leaves the switch on, so that the user's next request on the
+computer works at once; it ends only what runs now, which is why the computer must not
+restart it by itself (above). "Turn off" is the user's "not again".
+
+### The notification on the phone
+
+While a relay runs the service's notification names the paired computer (the key's
+fingerprint in groups of four, `3f2a 91bc 07de`: the phone knows no name), counts the open
+adb connections, and has **Stop** and **Turn off**. On Android 14+ the user **can swipe a
+foreground service's notification away**; the relay then **keeps running**, and the phone
+**posts the notification again at once** (its delete intent) and at every refresh (30 s), so
+the notice and Stop stay reachable. The foreground-service manager (Android 13+) can also stop
+the app. A relay that would run without a visible notice does not exist: see rule 7 and
+`notifications_off`.
 
 ### Liveness
 

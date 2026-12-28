@@ -97,7 +97,8 @@ shell's `am start-foreground-service`) and opens the relay again. What the relay
 
 - *The classes.* `relay/RelayHub` (plain Java, JVM-tested) holds the relay sessions, the
   limit of two per paired computer (the phone has one pinned key, so "per phone"), the
-  switch (read at `relay.enable` and again at every OPEN) and Stop; `relay/WakeLockPolicy`
+  switch, the pairing the session was sealed with and the notifications (all read at
+  `relay.enable` and again at every OPEN) and Stop, which carries a reason (`RelayEnd`); `relay/WakeLockPolicy`
   decides the wake lock; `RelayGlue` (Android: PowerManager, the notification) only
   carries them out. `Session` knows two things: `relay.enable` (answered on the reader
   thread, like `secure.begin`, so that the relay's first frame is the next one read) and kind
@@ -108,7 +109,17 @@ shell's `am start-foreground-service`) and opens the relay again. What the relay
   session exists it says "axross carries adb for the computer with key ..." and how many adb
   connections are open, "through the secure channel", with **Stop** (RST `shutdown` for every
   stream, then the relay sessions; the switch stays on) and **Turn off**. It names the key's
-  fingerprint because the phone knows no computer name.
+  fingerprint (in groups of four, `3f2a 91bc 07de`, as the pairing screen shows it) because the
+  phone knows no computer name. *Dismissed:* Android 14+ lets the user swipe a foreground
+  service's notification away; the relay then goes on, so the notification has a delete
+  intent that posts it again at once, and it is posted again at every 30 s refresh while a
+  relay runs (`RelayGlue.changed`): Stop stays reachable. *Blocked:* a relay is not offered
+  with notifications (or the "connection" channel) blocked (`unavailable`,
+  `notifications_off`), and one that runs when they are blocked ends with that reason (seen
+  at the next OPEN, event or 30 s refresh). *Forgotten:* forgetting the paired computer turns
+  the switch off and closes every sealed session at once, relays with the reason `forgotten`
+  (`RelayHub.pairingForgotten`). To be confirmed on real phones: how each vendor's Android 14+
+  treats the swipe.
 - *The wake lock* is a PARTIAL_WAKE_LOCK (the existing WAKE_LOCK permission), taken only while
   at least one relay stream is open **and bytes crossed within the last ten minutes**, always
   with a ten-minute timeout, renewed every five while data flows, released when the last
@@ -124,9 +135,11 @@ shell's `am start-foreground-service`) and opens the relay again. What the relay
 - *Android 14, 15, 16.* Android 14: the service is started by the shell (allowed in the
   background); the relay never starts it. Android 15: specialUse has no six-hour timeout (the
   case `scripts/ci/fgs_limit_test.sh` holds); if Android calls `onTimeout` anyway, the relay
-  ends like Stop does (RST `shutdown` for every stream, then the sessions). Android 16: the new local-network
-  permission applies to LAN access; whether a loopback connect is affected is to be
-  confirmed on a phone (the design's Q6).
+  ends like Stop does (RST `shutdown` for every stream, then the sessions). Android 16/17: a new
+  local-network permission (`ACCESS_LOCAL_NETWORK`) exists; **unconfirmed** whether it is
+  enforced from Android 16 or only for apps that target the next API level, and whether a
+  loopback connect is affected at all - to be confirmed on a phone (the design's Q6). The
+  app does not ask for it, and every CI permission check fails if it appears.
 - *The service stops* (`onDestroy`, the user's force stop is the exception - nothing runs
   then): the relay's streams get RST `shutdown` on a thread of their own (the main thread
   does not wait for the frames to go out), then the sessions close.

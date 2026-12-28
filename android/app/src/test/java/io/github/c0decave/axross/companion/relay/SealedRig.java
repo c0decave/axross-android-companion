@@ -102,6 +102,7 @@ final class SealedRig implements AutoCloseable {
     });
     final FakeAdbd adbd = new FakeAdbd();
     final AtomicBoolean switchOn = new AtomicBoolean(true);
+    final AtomicBoolean notificationsOn = new AtomicBoolean(true);
     final AtomicInteger changes = new AtomicInteger();
     volatile int lastSessions;
     volatile int lastStreams;
@@ -123,6 +124,11 @@ final class SealedRig implements AutoCloseable {
             @Override
             public boolean getAsBoolean() {
                 return switchOn.get();
+            }
+        }, new java.util.function.BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return notificationsOn.get();
             }
         }, buildType, new java.util.function.LongSupplier() {
             @Override
@@ -171,6 +177,11 @@ final class SealedRig implements AutoCloseable {
             }
         };
         Session.install(me, pins, null);
+    }
+
+    /** What SecureGlue.forget does to the pairing (the pin goes). */
+    void forgetPairing() {
+        pinned[0] = null;
     }
 
     private final Session.Handler handler = new Session.Handler() {
@@ -249,6 +260,8 @@ final class SealedRig implements AutoCloseable {
         Map<String, Object> helloResult;
         long nextId = 3;
         volatile RelayMux computer;
+        /** Every RST the phone sent, as "code:text". */
+        final List<String> rstTexts = Collections.synchronizedList(new ArrayList<String>());
         final SealedRig.Log computerLog = new SealedRig.Log();
         volatile boolean readerEnded;
         volatile Exception readerFailure;
@@ -346,6 +359,14 @@ final class SealedRig implements AutoCloseable {
                     }
                     if (f.kind == Frame.KIND_RELAY) {
                         RelayMux m = computer;
+                        try {
+                            RelayFrame seen = RelayFrame.decode(f.payload);
+                            if (seen.type == RelayFrame.RST) {
+                                rstTexts.add(seen.code + ":" + seen.text);
+                            }
+                        } catch (RelayError ignored) {
+                            // (the mux below ends the relay)
+                        }
                         if (m != null) {
                             try {
                                 m.onFrame(f.payload);
@@ -464,6 +485,19 @@ final class SealedRig implements AutoCloseable {
             return local;
         }
 
+        /** The reason of the first session.closing event, or null. */
+        String closingReason() {
+            synchronized (events) {
+                for (Map<String, Object> e : events) {
+                    if ("session.closing".equals(e.get("event"))) {
+                        return (String) ((Map<?, ?>) e.get("data")).get("reason");
+                    }
+                }
+            }
+            return null;
+        }
+
+        /** The text of the RST the computer's mux received for stream sid, or null. */
         boolean eventWithReason(String name, String reason) {
             synchronized (events) {
                 for (Map<String, Object> e : events) {

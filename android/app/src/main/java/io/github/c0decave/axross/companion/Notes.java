@@ -45,6 +45,20 @@ public final class Notes {
         nm.createNotificationChannel(ask);
     }
 
+    /**
+     * Whether the service's notification can be seen: notifications are on for the app (Android 13+: the
+     * permission too) and its connection channel is not blocked. The relay needs it: it is the phone's
+     * statement of what runs, and carries Stop.
+     */
+    static boolean connectionShown(Context c) {
+        if (!Perms.notificationsShown(c)) {
+            return false;
+        }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(CHANNEL_CONNECTION);
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
     /** "The computer read the clipboard" (each read; with Turn off). */
     static void clipboardRead(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -105,7 +119,11 @@ public final class Notes {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(openApp(c));
         if (relays > 0) {
-            PendingIntent stop = PendingIntent.getBroadcast(c, 13, RelayStopReceiver.intent(c),
+            // (Android 14+ lets the user swipe a foreground service's notice away: the relay then goes on, and
+            // the notice is posted again at once, so that the phone keeps saying so and Stop stays reachable)
+            b.setDeleteIntent(PendingIntent.getBroadcast(c, 15, RelayStopReceiver.dismissedIntent(c),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            PendingIntent stop = PendingIntent.getBroadcast(c, 13, RelayStopReceiver.stopIntent(c),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             PendingIntent off = PendingIntent.getBroadcast(c, 14, OptOutReceiver.intent(c, OptIns.RELAY),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

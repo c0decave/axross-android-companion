@@ -223,6 +223,9 @@ public final class Session {
     /** The sealed adb relay of this session (relay.enable), or null. */
     private volatile io.github.c0decave.axross.companion.relay.RelayMux relayMux;
     private volatile io.github.c0decave.axross.companion.relay.RelayHub relayHub;
+    /** The key this session was sealed with (the computer's key pinned at that time), for {@link #pinCurrent}. */
+    private volatile String sealedAlg;
+    private volatile byte[] sealedKey;
     /** The writer's: set by the writer thread after the answer to secure.begin went out. */
     private volatile Secure.Half sealOut;
     private volatile String clientNonceHex = "";
@@ -295,6 +298,24 @@ public final class Session {
 
     public boolean isOpen() {
         return !closed;
+    }
+
+    /** The session is sealed (secure.begin was answered). */
+    public boolean sealed() {
+        return openIn != null;
+    }
+
+    /**
+     * The session is sealed AND the key it was sealed with is still the pinned one: false once the pairing was
+     * forgotten (or replaced), whatever the session did before. What a relay asks at relay.enable and at every OPEN.
+     */
+    public boolean pinCurrent() {
+        Secure.Pins p = pins;
+        String[] b = p == null ? null : p.buddy();
+        String alg = sealedAlg;
+        byte[] key = sealedKey;
+        return openIn != null && b != null && alg != null && key != null && b[0].equals(alg)
+                && Secure.same(Secure.unhex(b[1]), key);
     }
 
     public boolean helloDone() {
@@ -747,6 +768,8 @@ public final class Session {
             List<byte[]> group = new SealSwitch(new Secure.Half(b.companionToClient));
             group.add(Frame.json(Json.write(Json.obj("id", id, "ok", true, "result",
                     Json.obj("companion_eph", b.companionEph, "sig", b.signature)))));
+            sealedAlg = buddyAlg;
+            sealedKey = buddyKey;
             openIn = new Secure.Half(b.clientToCompanion);
             outbox.put(group, true);
             log.info("session " + number + ": the channel is encrypted");
@@ -832,8 +855,9 @@ public final class Session {
                     if (openIn == null) {
                         throw new RequestException(ErrorCode.DENIED, "only over the encrypted channel");
                     }
-                    p.forget();
+                    // (the answer first: forgetting closes every sealed session, this one included)
                     reply(id, Json.obj());
+                    p.forget();
                     return;
                 default:
                     reply(id, new RequestException(ErrorCode.UNKNOWN_METHOD, "no such method"));

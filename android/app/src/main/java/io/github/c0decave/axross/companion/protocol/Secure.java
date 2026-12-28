@@ -177,6 +177,23 @@ public final class Secure {
         }
     }
 
+    /** The fingerprint in groups of four ("3f2a 91bc 07de"): what the pairing screen and the relay's notice show. */
+    public static String fingerprintGrouped(byte[] key) {
+        return group(fingerprint(key));
+    }
+
+    /** {@code hex} in groups of four, separated by a space. */
+    public static String group(String hex) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < hex.length(); i += 4) {
+            if (i > 0) {
+                b.append(' ');
+            }
+            b.append(hex, i, Math.min(hex.length(), i + 4));
+        }
+        return b.toString();
+    }
+
     // -- the pairing number -----------------------------------------------------------------
 
     /**

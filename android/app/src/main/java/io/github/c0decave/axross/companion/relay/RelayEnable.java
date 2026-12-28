@@ -18,6 +18,10 @@ public final class RelayEnable {
     public static final class State {
         public boolean authenticated = true;
         public boolean sealed = true;
+        /** The key this session was sealed with is still the pinned one (the pairing was not forgotten since). */
+        public boolean pinCurrent = true;
+        /** The phone's notification of the service can be seen (notifications on, the channel not blocked). */
+        public boolean notificationsOn = true;
         /** This session did relay.enable already. */
         public boolean relayEnabled;
         /** The phone's switch "relay" (the phone's user's). */
@@ -27,6 +31,10 @@ public final class RelayEnable {
         /** The other relay sessions of the same paired computer that are open now. */
         public int otherRelaySessions;
     }
+
+    /** What buddy may show the user as it is. */
+    public static final String NOTIFICATIONS_OFF_TEXT =
+            "notifications are off on the phone; the relay needs its notice and Stop button";
 
     private RelayEnable() {
     }
@@ -38,10 +46,11 @@ public final class RelayEnable {
 
     /**
      * The agreement, or the error: not authenticated ({@code handshake_required}); the parameters
-     * ({@code bad_request}); not sealed ({@code denied}); already enabled on this session ({@code busy},
+     * ({@code bad_request}); not sealed, or sealed with a key that is no longer the pinned one ({@code denied}); already enabled on this session ({@code busy},
      * reason {@code already_enabled}); the switch off ({@code opt_in_required}, optin {@code relay});
      * adbd without authentication ({@code unavailable}, reason {@code adbd_not_secure}); too many relay
-     * sessions of this computer ({@code busy}, reason {@code relay_sessions}).
+     * sessions of this computer ({@code busy}, reason {@code relay_sessions}); notifications blocked
+     * ({@code unavailable}, reason {@code notifications_off}, before the sessions' limit).
      */
     public static RelayConfig check(Params params, State s) throws RequestException {
         if (!s.authenticated) {
@@ -50,6 +59,9 @@ public final class RelayEnable {
         RelayConfig config = RelayConfig.fromRequest(params);
         if (!s.sealed) {
             throw new RequestException(ErrorCode.DENIED, "the relay needs a sealed session");
+        }
+        if (!s.pinCurrent) {
+            throw new RequestException(ErrorCode.DENIED, "the pairing this session was sealed with is gone");
         }
         if (s.relayEnabled) {
             throw new RequestException(ErrorCode.BUSY, "this session is a relay already", Json.obj("reason", "already_enabled"));
@@ -61,6 +73,10 @@ public final class RelayEnable {
         if (!s.adbdSecure) {
             throw new RequestException(ErrorCode.UNAVAILABLE, "adbd on this phone may not ask for authentication",
                     Json.obj("reason", "adbd_not_secure"));
+        }
+        if (!s.notificationsOn) {
+            throw new RequestException(ErrorCode.UNAVAILABLE, NOTIFICATIONS_OFF_TEXT,
+                    Json.obj("reason", RelayEnd.NOTIFICATIONS_OFF));
         }
         if (s.otherRelaySessions >= MAX_PER_COMPUTER) {
             throw new RequestException(ErrorCode.BUSY, "too many relay sessions", Json.obj("reason", "relay_sessions"));

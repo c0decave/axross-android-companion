@@ -75,6 +75,12 @@ public class RelayEnableTest {
             if (state.containsKey("switch")) {
                 st.switchOn = (Boolean) state.get("switch");
             }
+            if (state.containsKey("pin_current")) {
+                st.pinCurrent = (Boolean) state.get("pin_current");
+            }
+            if (state.containsKey("notifications")) {
+                st.notificationsOn = (Boolean) state.get("notifications");
+            }
             if (state.containsKey("adbd_secure")) {
                 st.adbdSecure = (Boolean) state.get("adbd_secure");
             }

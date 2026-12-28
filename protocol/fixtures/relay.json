@@ -1510,13 +1510,15 @@
     }
   ],
   "enable": {
-    "about": "The answers of relay.enable (docs/PROTOCOL.md section 14, 'relay.enable'), in the order the first matching rule applies: not authenticated (handshake_required), the request's own parameters (bad_request, 'field'), not sealed (denied), already enabled on this session (busy, reason already_enabled), the phone's switch off (opt_in_required, optin relay), adbd not asking for authentication (unavailable, reason adbd_not_secure), two other relay sessions of this computer already (busy, reason relay_sessions), else ok. 'state' lists only what differs from the default (authenticated, sealed, switch on, adbd secure, no relay yet, no other relay session). 'expect' is 'ok' or the error code; 'field' (bad_request) and 'data' (the error's data) are compared when given. silence_ms and window are integers 0..2147483647 (clamped to their ranges); anything else is bad_request. The phone derives adbd_secure from Build.TYPE only: 'eng' is not secure (unavailable), 'user' and 'userdebug' are allowed (on userdebug adbd may run without authentication and the phone cannot tell; OPENED.first 3 is the truth).",
+    "about": "The answers of relay.enable (docs/PROTOCOL.md section 14, 'relay.enable'), in the order the first matching rule applies: not authenticated (handshake_required), the request's own parameters (bad_request, 'field'), not sealed, or sealed with a key that is no longer the pinned one (denied), already enabled on this session (busy, reason already_enabled), the phone's switch off (opt_in_required, optin relay), adbd not asking for authentication (unavailable, reason adbd_not_secure), notifications blocked (unavailable, reason notifications_off), two other relay sessions of this computer already (busy, reason relay_sessions), else ok. 'state' lists only what differs from the default (authenticated, sealed, pin_current, switch on, adbd secure, no relay yet, no other relay session). 'expect' is 'ok' or the error code; 'field' (bad_request) and 'data' (the error's data) are compared when given. silence_ms and window are integers 0..2147483647 (clamped to their ranges); anything else is bad_request. The phone derives adbd_secure from Build.TYPE only: 'eng' is not secure (unavailable), 'user' and 'userdebug' are allowed (on userdebug adbd may run without authentication and the phone cannot tell; OPENED.first 3 is the truth).",
     "default_state": {
       "authenticated": true,
       "sealed": true,
+      "pin_current": true,
       "relay_enabled": false,
       "switch": true,
       "adbd_secure": true,
+      "notifications": true,
       "other_relay_sessions": 0
     },
     "cases": [
@@ -1668,6 +1670,82 @@
         }
       },
       {
+        "name": "sealed before the pairing was forgotten",
+        "state": {
+          "pin_current": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "denied"
+      },
+      {
+        "name": "sealed before the forget, with the switch off: denied first",
+        "state": {
+          "pin_current": false,
+          "switch": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "denied"
+      },
+      {
+        "name": "notifications are off on the phone",
+        "state": {
+          "notifications": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "unavailable",
+        "data": {
+          "reason": "notifications_off"
+        }
+      },
+      {
+        "name": "notifications off and the switch off: the switch first",
+        "state": {
+          "notifications": false,
+          "switch": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "opt_in_required",
+        "data": {
+          "optin": "relay"
+        }
+      },
+      {
+        "name": "notifications off and adbd not secure: adbd first",
+        "state": {
+          "notifications": false,
+          "adbd_secure": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "unavailable",
+        "data": {
+          "reason": "adbd_not_secure"
+        }
+      },
+      {
+        "name": "notifications off and two other relay sessions: notifications first",
+        "state": {
+          "notifications": false,
+          "other_relay_sessions": 2
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "unavailable",
+        "data": {
+          "reason": "notifications_off"
+        }
+      },
+      {
         "name": "ver 2",
         "state": {},
         "request": {
@@ -1752,6 +1830,53 @@
         },
         "expect": "bad_request",
         "field": "window"
+      }
+    ]
+  },
+  "end_reasons": {
+    "about": "Why the phone ended a relay (docs/PROTOCOL.md section 14, 'When the phone's side goes away'). Every stream gets RST code 7 (shutdown) with the reason as its text, then the session sends session.closing with reason 'relay_' + the reason, then the carrier ends. 'no_auto_reconnect': buddy must NOT bring the relay back until the user acts again on the computer. The others (fgs_timeout, notifications_off, shutdown) may be retried; notifications_off will be refused (unavailable, notifications_off) until the user turns the notifications on.",
+    "reasons": [
+      {
+        "reason": "stopped_by_user",
+        "rst_text": "stopped_by_user",
+        "closing": "relay_stopped_by_user",
+        "phone": "the user tapped Stop",
+        "no_auto_reconnect": true
+      },
+      {
+        "reason": "switched_off",
+        "rst_text": "switched_off",
+        "closing": "relay_switched_off",
+        "phone": "the user turned the switch off (the screen or the notice's Turn off)",
+        "no_auto_reconnect": true
+      },
+      {
+        "reason": "forgotten",
+        "rst_text": "forgotten",
+        "closing": "relay_forgotten",
+        "phone": "the paired computer was forgotten (the switch goes off with it; every sealed session ends with reason 'forgotten')",
+        "no_auto_reconnect": true
+      },
+      {
+        "reason": "fgs_timeout",
+        "rst_text": "fgs_timeout",
+        "closing": "relay_fgs_timeout",
+        "phone": "Android ended the foreground service's time",
+        "no_auto_reconnect": false
+      },
+      {
+        "reason": "notifications_off",
+        "rst_text": "notifications_off",
+        "closing": "relay_notifications_off",
+        "phone": "notifications were blocked while the relay ran",
+        "no_auto_reconnect": false
+      },
+      {
+        "reason": "shutdown",
+        "rst_text": "shutdown",
+        "closing": "relay_shutdown",
+        "phone": "any other orderly end (the service stops)",
+        "no_auto_reconnect": false
       }
     ]
   }

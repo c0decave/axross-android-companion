@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private Switch notificationsSwitch;
     private Switch keepAwakeSwitch;
     private Switch relaySwitch;
+    private TextView relayNotificationsOff;
     private Switch chatCopySwitch;
     private final java.util.Map<String, android.widget.CheckBox> mirrorBoxes = new java.util.LinkedHashMap<>();
     /** refresh() sets the switches: not a change by the user. */
@@ -135,7 +136,8 @@ public final class MainActivity extends Activity {
             forgetArmed = false;
             SecureGlue.forget(this);
             forgetPair.setText(R.string.pair_forget);
-            showPairState();
+            // (the adb relay switch went off with the pairing)
+            refresh();
         });
         box.addView(forgetPair);
         showPairState();
@@ -280,6 +282,10 @@ public final class MainActivity extends Activity {
         box.addView(relayWhat);
         relaySwitch = optInSwitch(R.string.optin_relay, OptIns.RELAY, pad);
         box.addView(relaySwitch);
+        relayNotificationsOff = new TextView(this);
+        relayNotificationsOff.setText(R.string.relay_notifications_off);
+        relayNotificationsOff.setVisibility(android.view.View.GONE);
+        box.addView(relayNotificationsOff);
 
         TextView privacy = new TextView(this);
         privacy.setText(R.string.privacy);
@@ -423,6 +429,7 @@ public final class MainActivity extends Activity {
         keepAwakeSwitch.setChecked(OptIns.on(this, OptIns.KEEP_AWAKE));
         chatCopySwitch.setChecked(OptIns.on(this, OptIns.CHAT_COPY));
         relaySwitch.setChecked(OptIns.on(this, OptIns.RELAY));
+        relayNotificationsOff.setVisibility(Notes.connectionShown(this) ? android.view.View.GONE : android.view.View.VISIBLE);
         java.util.List<String> mirrored = OptIns.mirrored(this);
         for (java.util.Map.Entry<String, android.widget.CheckBox> e : mirrorBoxes.entrySet()) {
             e.getValue().setChecked(mirrored.contains(e.getKey()));

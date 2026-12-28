@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.PowerManager;
 import io.github.c0decave.axross.companion.relay.LoopbackConnector;
+import io.github.c0decave.axross.companion.relay.RelayEnd;
 import io.github.c0decave.axross.companion.relay.RelayHub;
 import io.github.c0decave.axross.companion.relay.WakeLockPolicy;
 
@@ -27,7 +28,8 @@ final class RelayGlue implements RelayHub.Listener, WakeLockPolicy.Lock {
 
     RelayGlue(CompanionService service) {
         this.service = service;
-        this.hub = new RelayHub(new LoopbackConnector(), () -> OptIns.on(service, OptIns.RELAY), Build.TYPE,
+        this.hub = new RelayHub(new LoopbackConnector(), () -> OptIns.on(service, OptIns.RELAY),
+                () -> Notes.connectionShown(service), Build.TYPE,
                 android.os.SystemClock::elapsedRealtime, service.workers(), service.timers(), this, L.SESSION);
     }
 
@@ -45,7 +47,8 @@ final class RelayGlue implements RelayHub.Listener, WakeLockPolicy.Lock {
 
     @Override
     public void changed(int sessions, int openStreams, long traffic) {
-        boolean notify = sessions != relaySessions || openStreams != streams;
+        // (while a relay runs the notice is posted again on every refresh: Android 14+ lets the user swipe it away)
+        boolean notify = sessions != relaySessions || openStreams != streams || sessions > 0;
         relaySessions = sessions;
         streams = openStreams;
         policy.update(openStreams, traffic, android.os.SystemClock.elapsedRealtime());
@@ -54,14 +57,17 @@ final class RelayGlue implements RelayHub.Listener, WakeLockPolicy.Lock {
         }
     }
 
-    /** The notification's Stop, the switch turned off, the pairing forgotten: every relay ends, cleanly, now. */
+    /**
+     * The notification's Stop, the switch turned off, the pairing forgotten: every relay ends, cleanly, now.
+     * {@code why} is a {@link RelayEnd} reason (the computer is told it).
+     */
     void stop(final String why) {
         service.workers().execute(() -> hub.stopAll(why));
     }
 
-    /** The service ends: whatever runs is reset and the lock is let go. */
-    void shutdown() {
-        hub.stopAll("service_stopping");
+    /** The service ends ({@code why}: fgs_timeout, or the orderly shutdown): whatever runs is reset and the lock is let go. */
+    void shutdown(String why) {
+        hub.stopAll(why);
         policy.update(0, 0, android.os.SystemClock.elapsedRealtime());
     }
 

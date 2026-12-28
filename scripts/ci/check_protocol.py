@@ -556,12 +556,16 @@ def enable_decide(state, request):
             return "bad_request", key, None
     if not state.get("sealed", True):
         return "denied", None, None
+    if not state.get("pin_current", True):
+        return "denied", None, None
     if state.get("relay_enabled", False):
         return "busy", None, {"reason": "already_enabled"}
     if not state.get("switch", True):
         return "opt_in_required", None, {"optin": "relay"}
     if not state.get("adbd_secure", True):
         return "unavailable", None, {"reason": "adbd_not_secure"}
+    if not state.get("notifications", True):
+        return "unavailable", None, {"reason": "notifications_off"}
     if state.get("other_relay_sessions", 0) >= 2:
         return "busy", None, {"reason": "relay_sessions"}
     return "ok", None, None
@@ -586,9 +590,34 @@ def check_enable(doc):
             problems.append(f"{where}: data {data!r}, the fixture says {case.get('data')!r}")
         seen.add((expect, (data or {}).get("reason") or (data or {}).get("optin")))
     for want in [("ok", None), ("handshake_required", None), ("bad_request", None), ("denied", None), ("busy", "already_enabled"),
-                 ("opt_in_required", "relay"), ("unavailable", "adbd_not_secure"), ("busy", "relay_sessions")]:
+                 ("opt_in_required", "relay"), ("unavailable", "adbd_not_secure"), ("unavailable", "notifications_off"),
+                 ("busy", "relay_sessions")]:
         if want not in seen:
             problems.append(f"relay.json enable: no case for {want}")
+
+
+def check_end_reasons(doc):
+    """The reasons the phone gives for ending a relay: in the fixture, in RelayEnd.java and in section 14, the same."""
+    block = doc.get("end_reasons")
+    if not block:
+        problems.append("relay.json: no 'end_reasons'")
+        return
+    names = [r["reason"] for r in block["reasons"]]
+    java = (ROOT / "android/app/src/main/java/io/github/c0decave/axross/companion/relay/RelayEnd.java").read_text(encoding="utf-8")
+    in_java = re.findall(r'public static final String [A-Z_]+ = "([a-z_]+)";', java)
+    if sorted(names) != sorted(in_java):
+        problems.append(f"relay.json end_reasons {sorted(names)} differ from RelayEnd.java {sorted(in_java)}")
+    text = (ROOT / "docs/PROTOCOL.md").read_text(encoding="utf-8")
+    for r in block["reasons"]:
+        if r["rst_text"] != r["reason"] or r["closing"] != "relay_" + r["reason"]:
+            problems.append(f"relay.json end_reasons {r['reason']}: the RST text is the reason, closing is relay_<reason>")
+        if "`" + r["reason"] + "`" not in text:
+            problems.append(f"docs/PROTOCOL.md does not name the end reason `{r['reason']}`")
+    quiet = sorted(r["reason"] for r in block["reasons"] if r["no_auto_reconnect"])
+    if quiet != ["forgotten", "stopped_by_user", "switched_off"]:
+        problems.append(f"relay.json end_reasons: the reasons without an automatic reconnect are {quiet}")
+    if "must NOT reconnect the relay by itself after `stopped_by_user`, `switched_off` or `forgotten`" not in text:
+        problems.append("docs/PROTOCOL.md: the rule that buddy must not reconnect after stopped_by_user, switched_off or forgotten is missing")
 
 
 def check_optins():
@@ -648,6 +677,7 @@ def check_relay():
             problems.append(f"relay.json {case['name']!r}: decodes, but the fixture says it is an error")
     check_scripts(doc)
     check_enable(doc)
+    check_end_reasons(doc)
     lim = doc["limits"]
     if (lim["frame_max"] != 16384 or lim["max_streams"] != 4 or lim["ping_misses"] != 2
             or lim["frame_cost_min"] != FRAME_COST_MIN or lim["ended_streams_max"] != ENDED_STREAMS_MAX

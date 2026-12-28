@@ -69,14 +69,14 @@ final class SecureGlue {
             public void forget() {
                 prefs(app).edit().clear().apply();
                 L.i("the computer's key was forgotten");
-                endRelays(app);
+                afterForget(app);
             }
         };
         Pairing.Ui ui = new Pairing.Ui() {
             @Override
             public void ask(String sas, String fingerprint) {
                 shownSas = sas;
-                shownFingerprint = fingerprint;
+                shownFingerprint = Secure.group(fingerprint);
                 Notes.pairQuestion(app);
             }
 
@@ -112,26 +112,32 @@ final class SecureGlue {
 
     static void forget(Context c) {
         prefs(c.getApplicationContext()).edit().clear().apply();
-        endRelays(c);
+        afterForget(c);
     }
 
-    /** No computer is paired any more: no relay may go on for it. */
-    private static void endRelays(Context c) {
+    /**
+     * No computer is paired any more. The relay switch goes off with it (the consent was for that computer: it
+     * never carries over to the next one), and every session sealed with the forgotten key ends at once, the
+     * relays with the reason {@code forgotten}.
+     */
+    private static void afterForget(Context c) {
+        // (the switch first, without its own "switched_off" ending: the computer is told "forgotten")
+        OptIns.forgotten(c.getApplicationContext());
         CompanionService cs = CompanionService.get();
-        if (cs != null && cs.relay() != null) {
-            cs.relay().stop("pairing_forgotten");
+        if (cs != null) {
+            cs.pairingForgotten();
         }
     }
 
     /**
      * The paired computer as the phone can name it: the phone knows no host name (only the key it pinned), so
-     * the first 12 hex digits of that key's SHA-256, as the pairing screen showed them.
+     * the first 12 hex digits of that key's SHA-256, in groups of four as the pairing screen shows them.
      */
     static String computerLabel(Context c) {
         String pub = prefs(c.getApplicationContext()).getString(KEY_PUB, null);
         byte[] key = pub == null ? null : Secure.unhex(pub);
         return key == null ? c.getString(R.string.computer_unknown)
-                : c.getString(R.string.computer_key, Secure.fingerprint(key));
+                : c.getString(R.string.computer_key, Secure.fingerprintGrouped(key));
     }
 
     private static SharedPreferences prefs(Context c) {

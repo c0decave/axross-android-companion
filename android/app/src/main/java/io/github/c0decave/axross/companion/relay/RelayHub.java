@@ -40,6 +40,7 @@ public final class RelayHub {
 
     private final Connector connector;
     private final BooleanSupplier switchOn;
+    private final BooleanSupplier notificationsOn;
     private final String buildType;
     private final LongSupplier clock;
     private final Executor executor;
@@ -86,10 +87,17 @@ public final class RelayHub {
         }
     }
 
-    public RelayHub(Connector connector, BooleanSupplier switchOn, String buildType, LongSupplier clock,
-            Executor executor, ScheduledExecutorService timers, Listener listener, Session.Log log) {
+    /**
+     * @param notificationsOn whether the service's notification can be seen (the relay's consent notice and its
+     *     Stop): asked at every {@code relay.enable}, at every OPEN and on every refresh; a relay that runs when it
+     *     turns false ends with {@link RelayEnd#NOTIFICATIONS_OFF}
+     */
+    public RelayHub(Connector connector, BooleanSupplier switchOn, BooleanSupplier notificationsOn, String buildType,
+            LongSupplier clock, Executor executor, ScheduledExecutorService timers, Listener listener,
+            Session.Log log) {
         this.connector = connector;
         this.switchOn = switchOn;
+        this.notificationsOn = notificationsOn;
         this.buildType = buildType;
         this.clock = clock;
         this.executor = executor;
@@ -131,6 +139,8 @@ public final class RelayHub {
             st.sealed = sealed;
             st.relayEnabled = entries.containsKey(s);
             st.switchOn = switchOn.getAsBoolean();
+            st.pinCurrent = s.pinCurrent();
+            st.notificationsOn = notificationsOn.getAsBoolean();
             st.adbdSecure = RelayEnable.adbdLooksSecure(buildType);
             st.otherRelaySessions = entries.containsKey(s) ? entries.size() - 1 : entries.size();
             RelayConfig config = RelayEnable.check(params, st);
@@ -138,7 +148,13 @@ public final class RelayHub {
             AdbGate gate = new AdbGate(connector, new AdbGate.Policy() {
                 @Override
                 public boolean allowed() {
-                    return switchOn.getAsBoolean();
+                    // (every OPEN: the switch, the pairing this session was sealed with, the notice)
+                    if (!notificationsOn.getAsBoolean()) {
+                        // (a relay that runs without its notice ends: fire() does it, now, not at the next refresh)
+                        poke();
+                        return false;
+                    }
+                    return switchOn.getAsBoolean() && s.pinCurrent();
                 }
             }, Collections.<Integer>emptySet(), clock);
             // (the one frame the session's writer holds at a time: Session#sendRelay returns once it is written)
@@ -218,16 +234,37 @@ public final class RelayHub {
 
     /**
      * Ends every relay: RST(shutdown) for every stream (given a moment to go out), then the sessions. Blocks
-     * for a moment: not on a UI thread.
+     * for a moment: not on a UI thread. {@code why} is a {@link RelayEnd} reason, which the computer is told (the
+     * RST's text, then {@code session.closing} {@code relay_<why>}); anything else is {@link RelayEnd#SHUTDOWN}.
      */
     public void stopAll(String why) {
+        why = RelayEnd.of(why);
         List<Entry> all;
         synchronized (lock) {
             all = new ArrayList<>(entries.values());
         }
         for (Entry e : all) {
             log.info("relay " + e.session.number + ": stopping (" + why + ")");
-            e.mux.shutdown();
+            e.mux.shutdown(why);
+        }
+    }
+
+    /**
+     * The pairing was forgotten: every relay ends at once with {@link RelayEnd#FORGOTTEN} (RST on every stream,
+     * then {@code session.closing}), and so does every other sealed session, which was sealed with the key that
+     * is gone (a session that is not sealed is no computer's: it stays, the pairing itself may be running in
+     * one). Blocks for a moment: not on a UI thread.
+     *
+     * @param hub the relay's hub, or null when none was ever made
+     */
+    public static void pairingForgotten(RelayHub hub, Iterable<Session> sessions) {
+        if (hub != null) {
+            hub.stopAll(RelayEnd.FORGOTTEN);
+        }
+        for (Session s : sessions) {
+            if (s.sealed()) {
+                s.close(RelayEnd.FORGOTTEN, true);
+            }
         }
     }
 
@@ -247,6 +284,25 @@ public final class RelayHub {
     }
 
     private void fire() {
+        boolean blocked;
+        try {
+            blocked = !notificationsOn.getAsBoolean();
+        } catch (RuntimeException e) {
+            blocked = false;
+        }
+        if (blocked && sessions() > 0) {
+            // (a relay without its notice and Stop is not what the user agreed to: it ends, and the computer is told why)
+            try {
+                executor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        stopAll(RelayEnd.NOTIFICATIONS_OFF);
+                    }
+                });
+            } catch (RejectedExecutionException stopping) {
+                // (the app is stopping)
+            }
+        }
         synchronized (fireLock) {
             List<Entry> all;
             long ended;
