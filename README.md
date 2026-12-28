@@ -14,7 +14,7 @@ not let a computer do over ADB alone: **read** SMS, MMS and contacts reliably,
 - **SMS from the computer**: 1 to 10 recipients, a chosen SIM, multipart, delivery events.
 - **Never sent twice**: every send is stored before it goes out, also across restarts.
 - **New messages at once**: `message.received` events, even when another app is the default SMS app.
-- **No network at all**: no INTERNET permission; nothing leaves the phone but through ADB.
+- **Network: loopback only**: the app talks to no server and opens no listening port. Its one socket is a connect to the phone's own 127.0.0.1, for the sealed adb relay (INTERNET, once the relay ships; CI holds the code to it). Nothing else leaves the phone but through ADB.
 - **Only ADB can talk to it**: an abstract socket for uid 2000/0 and a token handshake on both ends.
 - **Screen, input and clipboard for the computer**: each behind its own switch, off by default.
 - **Messenger help**: mirrored notifications, quick reply, typing that stays in its chat (opt-in).

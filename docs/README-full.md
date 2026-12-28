@@ -86,7 +86,7 @@ The table and the details: [INSTALL.md](INSTALL.md#permissions).
 
 Full rules and where each is enforced: [SECURITY.md](SECURITY.md).
 
-- **No network**: no INTERNET permission, checked in the manifest and in the built APK.
+- **Network: loopback only**: no server, no listening socket; the only socket is one connect to 127.0.0.1 (the sealed adb relay's, needing INTERNET once it ships). `scripts/ci/check_loopback_only.py` checks the code, the manifest check and the built APK's permissions the rest; docs/SECURITY.md says what that does and does not protect.
 - **Only ADB**: an abstract socket that serves only uid 2000 (shell/adbd) and 0 (root).
 - **Exported only where needed**: the launcher (takes no token); the service,
   its start activity and the shell's other activities (guarded by DUMP, which
@@ -168,7 +168,7 @@ The steps in full: [RELEASING.md](RELEASING.md#releasing).
 
 - **checks**: pinned actions and Gradle versions, protocol and manifest checks.
 - **build**: unit tests, the APK and each helper's jar built twice and
-  compared, no INTERNET permission in the APK.
+  compared, no network permission in the APK but INTERNET (loopback only, once the relay ships).
 - **smoke**: emulators, Android 14 must pass, Android 8.0 is reported.
 - **Supply chain**: Gradle's dependencies verified by SHA-256; the APK holds
   only this repository's classes.

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+The sealed adb relay, protocol and connector (milestone 1; no service glue yet,
+the app does not use it and asks for no INTERNET until it does).
+
+- **`relay/`: the relay protocol on the sealed channel** (docs/PROTOCOL.md, section
+  14): frames OPEN, OPENED, DATA, CREDIT, FIN, RST, PING, PONG as inner kind 0x10
+  (only inside SEALED); up to 4 streams with per-stream credit windows (16 KiB to
+  1 MiB), every queue bounded by credit, control before data, FIN/RST close
+  semantics (a carrier that ends without FIN aborts the sockets: never a clean
+  end), PING/PONG liveness that also catches a peer that hears nothing, and
+  `relay.enable`'s agreement. Shared vectors: `protocol/fixtures/relay.json`.
+- **`LoopbackConnector`: the app's only socket.** One connect to 127.0.0.1, the
+  host a literal, no lookup, no listening socket; `AdbGate` checks the switch, the
+  port range and the rate, and that the port answers like adb (CNXN, AUTH or
+  STLS) before anything is piped; the pipe's first reply is checked again.
+- **CI: "no network" became "loopback only"**: `scripts/ci/check_loopback_only.py`
+  (and its test) holds every class but the connector to no network API and the
+  built APK to INTERNET at most; `check_manifest.py` allows INTERNET (not
+  required). docs/SECURITY.md says what that means, and what the relay does not
+  protect (adbd's plaintext port on a PAN, hotspot, Android 10 and older; the
+  first install).
+- `SecureTest` compiles again (the test's own helper was shadowed).
+
 Fixes of the review of 2026-12-14.
 
 - **"Turn off" in "The computer read the clipboard" turns the switch off.**

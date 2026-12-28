@@ -41,8 +41,9 @@ list: the [README's quickstart](../README.md#quickstart).
   `axross-adb-display-<version>.jar`, `SHA256SUMS` (with provenance
   attestations) and `SHA256SUMS.sig` (Ed25519, by the companion release key
   pinned in [security/release-keys.txt](../security/release-keys.txt)).
-- **Updates come from the computer.** The companion has no internet
-  permission and never fetches anything. axross-android-buddy and axross
+- **Updates come from the computer.** The companion never fetches
+  anything (its only socket is a connect to the phone's own 127.0.0.1 for the sealed adb
+  relay; docs/SECURITY.md). axross-android-buddy and axross
   download a release on the computer, check the signature and the checksum,
   and install it over ADB.
 

@@ -5,9 +5,29 @@ each is enforced.
 
 ## Who can talk to it
 
-- **No network.** The manifest asks for no INTERNET, no network state, no
-  storage (`scripts/ci/check_manifest.py` fails the build otherwise; the CI
-  also checks the built APK with `aapt2 dump permissions`).
+- **Network: loopback only.** The app opens no listening socket and talks to no
+  server. The one exception is the sealed adb relay (docs/PROTOCOL.md, section
+  14): when a paired computer asks for it, and the user's switch for it is on, the
+  companion makes **one TCP connect to 127.0.0.1** (the phone's own adbd), after
+  checking that the port speaks adb. That is why the app asks for INTERNET once the
+  relay ships, and for nothing else of the network: no network state, no Wi-Fi
+  state, no storage. The rule is held to the code, not to a promise:
+  `scripts/ci/check_loopback_only.py` fails the build when any class but
+  `relay/LoopbackConnector` names a network API (`java.net`, `javax.net`, an
+  HTTP client, a WebView, a connectivity or Wi-Fi manager, ...), when that class
+  does more than one connect, uses any address but the bytes 127.0.0.1 or looks up a
+  name, and when the built APK asks for a network permission but INTERNET; the
+  manifest check (`scripts/ci/check_manifest.py`) keeps the rest of the list exact.
+  Until the relay's service is wired in (this source tree has its protocol and
+  connector, not yet their use) the manifest asks for no INTERNET at all.
+- **What the relay does not protect.** adbd's own listener (`adb tcpip`, 5555) is
+  plaintext and reachable by every host on that network (a PAN, a hotspot, Android 10
+  and older; with Wireless debugging it is TLS): the relay carries the computer's
+  traffic through the sealed channel, it does not close that port. Anyone who reaches
+  it needs the computer's adb key (the phone asks the user about an unknown one). The
+  first install and start of the companion over an unprotected adb connection cannot be
+  protected by anything on that connection: only a cable, or an install on the phone
+  itself, is trusted.
 - **Updates come from the computer.** The companion never fetches an
   update: axross-android-buddy and axross download a release on the
   computer, check `SHA256SUMS.sig` (Ed25519, the companion release key
