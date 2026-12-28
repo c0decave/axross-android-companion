@@ -55,6 +55,51 @@ Fix round 1 of the review of milestone 1.
   `relay.json` has 21 scripts for the stateful rules (replayed by `RelayScriptTest`
   and by `check_protocol.py`).
 
+Fix round 2 of the review of milestone 1.
+
+- **A flaky test fixed:** `RelayFlowTest.aPingIsSentEveryTenSecondsEvenWhenTrafficFlows`
+  counted the PINGs before the writer thread had sent the last one (it failed 3 of 11
+  full runs); it waits for the count now.
+- **`check_loopback_only.py`** reads unicode escapes before matching (and refuses an
+  escape that spells a name character), and also catches `android.system` (`Os`
+  sockets, name lookup, `exec`), every class loader (`DexClassLoader`,
+  `PathClassLoader`, `InMemoryDexClassLoader`, `DexFile`), socket pairs, Bluetooth,
+  system services by string or constant, Wi-Fi P2P/Aware/RTT and VPN classes, URL
+  literals handed to another app, and `java.nio.channels` beyond file channels.
+- **New: `scripts/ci/check_app_dex.py`**, the same rule read from the built APK's
+  compiled classes (`dexrefs.py`): only `LoopbackConnector` may refer to
+  `Socket`/`InetAddress`/`InetSocketAddress`, no class to `java.net`, `javax.net`,
+  `android.net` beyond Uri and the local sockets, `android.system`'s sockets and name
+  lookup, class loaders, reflection by name, `invoke-polymorphic`, processes, network
+  services by string, or URLs; run by `build.sh`, `verify_release.sh` and CI, with its
+  own test against crafted dex files.
+- **Contract for the Rust side (docs/PROTOCOL.md section 14):** credit batching is
+  normative (CREDIT frames of at least `window / 4` of cost, one last smaller one after
+  the peer's FIN; never per frame, never the length instead of the cost); the late-frame
+  limit of 64 is per stream, not per session; what a live stream and an ended one are
+  and that refused OPENs count; **every answer of `relay.enable`** in order (`handshake_
+  required`, `bad_request`, `denied` on an unsealed session, `busy` with a reason
+  `already_enabled` or `relay_sessions`, `opt_in_required` with `optin` `relay`,
+  `unavailable` with reason `adbd_not_secure`), and integers 0..2147483647 are clamped
+  while anything else is `bad_request`. `protocol/fixtures/relay.json` has 7 more
+  scripts (both-FIN late CREDIT, batching, cost not length, per-stream late counts) and
+  an `enable` section with 22 cases, replayed by the companion's tests and by
+  `check_protocol.py`.
+- **`AdbGate`** accepts an AUTH token of 1 to 1024 bytes (adbd's is 20 today; the
+  exact size bought nothing) and still refuses an echo of our CNXN; the exact first
+  words of real adbd versions are to be confirmed on real phones (M0/M7).
+- **The `relay` switch** is a phone-side opt-in (`optins`, `show_optin relay`, the app's
+  screen), global like the others, so buddy can map `opt_in_required` / `optin:
+  "relay"`. An app cannot read `ro.adb.secure`: `Build.TYPE` (`userdebug`/`eng`) is the
+  only signal, and `OPENED.first` 3 is the truth.
+- **Texts:** the app's `about` and the store text no longer claim an encrypted relay or
+  that CI "holds" the rule for something this tree does not ship (no INTERNET yet);
+  README, the long README, PACKAGING and the store text say that adb's port 5555 stays
+  plaintext and open while `adb tcpip` is on.
+- New tests from the review's probes: the late-CREDIT bound after both FINs and after a
+  reset, credit in advance, four streams reset at once, and the session's total at
+  exactly its bound (it kills a `>` to `>=` change).
+
 Fixes of the review of 2026-12-14.
 
 - **"Turn off" in "The computer read the clipboard" turns the switch off.**

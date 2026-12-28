@@ -23,7 +23,14 @@ each is enforced.
   name, and when the built APK asks for a network permission but INTERNET or holds
   native libraries; the manifest check (`scripts/ci/check_manifest.py`) keeps the
   rest of the list exact. What does not rest on a pattern: the manifest, and review
-  of the one connector.
+  of the one connector. A second check reads the built APK, not the sources
+  (`scripts/ci/check_app_dex.py`, with the dex reader of `scripts/ci/dexrefs.py`):
+  no class but the connector refers to java.net, javax.net, a socket channel,
+  android.net beyond Uri and the local sockets, android.system's sockets and name
+  lookup, a class loader, reflection by name, invoke-polymorphic, a process, a
+  network system service by string or a URL, so a name hidden from the source check
+  (a unicode escape, a computed class name) still shows. Neither is a proof: a class
+  name built at run time is in no string.
   Until the relay's service is wired in (this source tree has its protocol and
   connector, not yet their use) the manifest asks for no INTERNET at all.
 - **What the relay does not protect.** adbd's own listener is **plaintext and not
@@ -47,7 +54,7 @@ each is enforced.
   local service); it does not say who answers. A phone with such an app is a
   compromised phone, as the design says. What lowers the risk: the computer names the
   Wireless debugging port (random, TLS) rather than 5555 where it can, and after
-  `adb tcpip` checks over the carrier that the port answers before it names it.
+  `adb tcpip` checks over the carrier that the port answers before it names it - which proves that something adb-shaped answers, not who (a squatter answers too); the real mitigation is Wireless debugging's TLS port. The exact first words of real adbd versions are confirmed on real phones before the relay ships.
 - **Updates come from the computer.** The companion never fetches an
   update: axross-android-buddy and axross download a release on the
   computer, check `SHA256SUMS.sig` (Ed25519, the companion release key

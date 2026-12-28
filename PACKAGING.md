@@ -41,7 +41,7 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
 
 ## Network and updates
 
-- The app talks to no server and opens no listening network port. Once the sealed adb relay ships it asks for INTERNET for one thing, a connect to 127.0.0.1 (CI checks the code, `scripts/ci/check_loopback_only.py`, and the merged manifest). Until then it asks for none.
+- The app talks to no server and opens no listening network port. Once the sealed adb relay ships it asks for INTERNET for one thing, a connect to 127.0.0.1 (CI checks the sources, the compiled classes and the merged manifest: `scripts/ci/check_loopback_only.py`, `scripts/ci/check_app_dex.py`; checks against accidents, not a proof). Until then it asks for none. adb's own port 5555 stays plaintext and open while `adb tcpip` is on; the app cannot change that.
 - It has **no update check**: axross and axross-android-buddy install new
   versions over ADB. Nothing to turn off for a store build.
 

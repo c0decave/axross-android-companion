@@ -12,7 +12,8 @@ What it gives the computer:
 
 Privacy and safety:
 
-* Nothing goes online: the app talks to no server and opens no listening port. Its one network permission, INTERNET, is for one thing: a connect to the phone's own 127.0.0.1 (the sealed adb relay), which the code and CI hold to. Everything else leaves the phone only through the ADB connection you allowed.
+* Nothing goes online: the app talks to no server, opens no listening port and asks for no network permission in this version. A later version will add a relay for the computer's adb traffic; it will ask for INTERNET only to connect to the phone's own 127.0.0.1, and CI checks the code and the built app for that (a check against accidents, not a proof). Everything else leaves the phone only through the ADB connection you allowed.
+* adb's own network port is not made private by this app: while `adb tcpip` is on (port 5555, until the phone reboots) it stays open and plaintext on the phone's network. Prefer USB or Wireless debugging (TLS).
 * Only ADB can talk to it: a local socket for the ADB shell only, and a token handshake on both ends.
 * No message text, number or name is logged.
 * Small and auditable: Java only, no library in the APK, no tracking, no ads.
