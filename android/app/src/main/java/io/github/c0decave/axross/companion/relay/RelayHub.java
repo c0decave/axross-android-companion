@@ -1,5 +1,7 @@
 package io.github.c0decave.axross.companion.relay;
 
+import io.github.c0decave.axross.companion.protocol.ErrorCode;
+import io.github.c0decave.axross.companion.protocol.Json;
 import io.github.c0decave.axross.companion.protocol.Params;
 import io.github.c0decave.axross.companion.protocol.RequestException;
 import io.github.c0decave.axross.companion.protocol.Session;
@@ -83,6 +85,18 @@ public final class RelayHub {
         public void closed(String reason, String detail) {
             endReason = reason;
             log.info("relay " + session.number + ": ended (" + reason + ")");
+            // (the hub never depends on the session calling back: an ended relay is not counted, not shown)
+            // (not under the mux's lock: on the executor; sessionClosed is idempotent)
+            try {
+                executor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        sessionClosed(session);
+                    }
+                });
+            } catch (RejectedExecutionException stopping) {
+                // (the app is stopping)
+            }
             poke();
         }
     }
@@ -174,7 +188,12 @@ public final class RelayHub {
             };
             e.mux = new RelayMux(RelayMux.Role.PHONE, config, sink, gate, executor, clock, e, log);
             entries.put(s, e);
-            s.attachRelay(this, e.mux);
+            if (!s.attachRelay(this, e.mux)) {
+                // (the session ended since the checks, e.g. while the pairing was asked about: no ghost entry)
+                entries.remove(s);
+                throw new RequestException(ErrorCode.UNAVAILABLE, "the session is over",
+                        Json.obj("reason", "session_closed"));
+            }
             return config;
         }
     }

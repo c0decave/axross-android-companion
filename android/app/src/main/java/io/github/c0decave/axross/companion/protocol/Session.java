@@ -714,11 +714,21 @@ public final class Session {
         }
     }
 
-    /** The relay's hub and multiplexer of this session (set by {@code relay.enable}). */
-    public void attachRelay(io.github.c0decave.axross.companion.relay.RelayHub hub,
+    /**
+     * The relay's hub and multiplexer of this session (set by {@code relay.enable}). Atomic against {@link #close}:
+     * either the session is closed already (false: nothing is attached, the caller drops its entry), or it is
+     * attached before the close can look for its hub (so the close tells the hub).
+     */
+    public boolean attachRelay(io.github.c0decave.axross.companion.relay.RelayHub hub,
             io.github.c0decave.axross.companion.relay.RelayMux mux) {
-        relayHub = hub;
-        relayMux = mux;
+        synchronized (lock) {
+            if (closed) {
+                return false;
+            }
+            relayHub = hub;
+            relayMux = mux;
+            return true;
+        }
     }
 
     /** This session is a relay (relay.enable was answered with yes). */

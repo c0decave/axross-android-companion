@@ -163,7 +163,13 @@ final class SealedRig implements AutoCloseable {
         Secure.Pins pins = new Secure.Pins() {
             @Override
             public String[] buddy() {
-                return pinned[0];
+                String[] v = pinned[0];
+                Runnable once = afterPinRead;
+                if (once != null) {
+                    afterPinRead = null;
+                    once.run();
+                }
+                return v;
             }
 
             @Override
@@ -178,6 +184,9 @@ final class SealedRig implements AutoCloseable {
         };
         Session.install(me, pins, null);
     }
+
+    /** Runs once, right after the next read of the pinned key (what pinCurrent asks): a test closes the session there. */
+    volatile Runnable afterPinRead;
 
     /** What SecureGlue.forget does to the pairing (the pin goes). */
     void forgetPairing() {

@@ -101,6 +101,41 @@ public class RelayConsentTest {
         assertTrue(unsealed.session.isOpen());
     }
 
+    // -- G1: a session that ends between the pin check and the registration leaves nothing behind -------------
+
+    @Test
+    public void aSessionClosedInsideThePinCheckLeavesNoGhostRelay() throws Exception {
+        final SealedRig r = rig();
+        final SealedRig.Client c = r.connect().sealed();
+        r.afterPinRead = new Runnable() {
+            @Override
+            public void run() {
+                c.session.close("probe", false);
+            }
+        };
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    c.enableRelay();
+                } catch (Exception ignored) {
+                    // (the session is gone: no answer)
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        t.join(10_000);
+        assertEquals("no entry for a session that is gone", 0, r.hub.sessions());
+        assertTrue(!c.session.isRelay());
+        // (and the slots are all there: two relays, then busy)
+        assertEquals(Boolean.TRUE, r.connect().sealed().enableRelay().get("ok"));
+        assertEquals(Boolean.TRUE, r.connect().sealed().enableRelay().get("ok"));
+        SealedRig.Client third = r.connect().sealed();
+        assertEquals("busy", third.errorCode(third.enableRelay()));
+        assertEquals(2, r.hub.sessions());
+    }
+
     // -- F3: the notice must be visible --------------------------------------------------------------------
 
     @Test
