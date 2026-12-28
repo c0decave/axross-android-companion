@@ -46,6 +46,23 @@ public class SecureTest {
         return sb.toString();
     }
 
+    /** docs/PROTOCOL.md section 13, "The fingerprint": the vectors buddy's tests read too. */
+    @SuppressWarnings("unchecked")
+    @Test
+    public void theFingerprintIsTheDocumentedStringOfTheFixture() throws Exception {
+        java.util.Map<String, Object> doc = Wire.fixture("fixtures/fingerprint.json");
+        java.util.List<Object> vectors = (java.util.List<Object>) doc.get("vectors");
+        assertTrue(vectors.size() >= 3);
+        for (Object o : vectors) {
+            java.util.Map<String, Object> v = (java.util.Map<String, Object>) o;
+            byte[] key = Secure.unhex((String) v.get("key"));
+            assertEquals(65, key.length);
+            assertEquals(v.get("sha256"), Secure.hex(Secure.sha256(key)));
+            assertEquals((String) v.get("name"), v.get("display"), Secure.fingerprintGrouped(key));
+            assertEquals(((String) v.get("display")).replace(" ", ""), Secure.fingerprint(key));
+        }
+    }
+
     /** protocol/fixtures/secure.json: the shared vector, read from the file buddy's test reads. */
     @SuppressWarnings("unchecked")
     @Test

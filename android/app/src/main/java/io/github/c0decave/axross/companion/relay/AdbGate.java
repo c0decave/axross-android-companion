@@ -63,7 +63,7 @@ public final class AdbGate implements Acceptor {
     @Override
     public Accepted accept(int port) throws Refusal {
         if (!policy.allowed()) {
-            throw new Refusal(Rst.POLICY, "the relay is switched off on the phone");
+            throw new Refusal(Rst.POLICY, "the phone does not allow this connection now");
         }
         if (port < RelayLimits.PORT_MIN || port > 0xffff) {
             throw new Refusal(Rst.POLICY, "port outside 1024-65535");

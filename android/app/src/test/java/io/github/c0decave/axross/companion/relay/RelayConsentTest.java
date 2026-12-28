@@ -136,6 +136,64 @@ public class RelayConsentTest {
         assertEquals(2, r.hub.sessions());
     }
 
+    // -- G8: the contract's words, read from the fixtures buddy reads -------------------------------------
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> endReasons() throws Exception {
+        return (Map<String, Object>) RelayFrameTest.fixture().get("end_reasons");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void aSealedSessionThatIsNoRelayClosesWithTheBareReasonOfTheFixture() throws Exception {
+        Map<String, Object> nonRelay = (Map<String, Object>) endReasons().get("closing_non_relay");
+        String bare = (String) ((java.util.List<Object>) nonRelay.get("closing")).get(0);
+        assertEquals("forgotten", bare);
+        assertEquals(bare, nonRelay.get("treat_as"));
+        SealedRig r = rig();
+        SealedRig.Client other = r.connect().sealed();
+        r.forgetPairing();
+        RelayHub.pairingForgotten(r.hub, r.sessions);
+        SealedRig.await("the closing", cond(() -> bare.equals(other.closingReason())));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void rstPolicyRefusesOnlyThatOpenAndNeverEndsTheRelay() throws Exception {
+        Map<String, Object> policy = (Map<String, Object>) endReasons().get("rst_policy");
+        assertEquals(4L, policy.get("code"));
+        assertEquals(Boolean.FALSE, policy.get("ends_session"));
+        // (two different causes, the same refusal: the computer cannot tell them apart, and the relay lives on)
+        SealedRig r = rig();
+        SealedRig.Client c = r.connect().sealed();
+        assertEquals(Boolean.TRUE, c.enableRelay().get("ok"));
+        r.switchOn.set(false);
+        SealedRig.await("refused (switch)", cond(c.open()::aborted));
+        r.switchOn.set(true);
+        r.forgetPairing();
+        SealedRig.await("refused (pairing)", cond(c.open()::aborted));
+        java.util.List<String> policyTexts = new java.util.ArrayList<>();
+        for (String t : new java.util.ArrayList<>(c.rstTexts)) {
+            if (t.startsWith(Rst.POLICY + ":")) {
+                policyTexts.add(t);
+            }
+        }
+        assertEquals(policyTexts.toString(), 2, policyTexts.size());
+        assertEquals("the same words for both causes: the text does not tell", policyTexts.get(0), policyTexts.get(1));
+        assertTrue(c.session.isOpen());
+        assertEquals(1, r.hub.sessions());
+        assertEquals(null, c.closingReason());
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void theBackoffOfTheFixtureIsTheDocumentedSchedule() throws Exception {
+        Map<String, Object> b = (Map<String, Object>) endReasons().get("fgs_timeout_backoff");
+        assertEquals(Arrays.asList(30L, 120L, 600L), b.get("delays_s"));
+        assertEquals(3L, b.get("max_tries"));
+        assertEquals(Boolean.FALSE, b.get("user_command_delayed"));
+    }
+
     // -- F3: the notice must be visible --------------------------------------------------------------------
 
     @Test

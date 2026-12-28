@@ -1467,6 +1467,19 @@ vector in `protocol/fixtures/secure.json` is computed by both.
   leaves it; Ed25519 is allowed where the Keystore has it, named in `alg`).
   The computer's: ECDSA P-256, one per installation. Raw public keys are the
   65-byte uncompressed point (hex in JSON); signatures are DER, SHA-256.
+- **The fingerprint** (what the phone shows for a key, and what buddy must show for the same key).
+  `display = group4(lowercase_hex(SHA-256(key))[0:12])`: SHA-256 over the **raw public key
+  bytes** (the 65-byte uncompressed point, the bytes the hex in the JSON stands for, not the
+  hex text, not a DER wrapper, no alg prefix), the **first 12 lowercase hex characters**
+  (6 bytes, 48 bits), written in **three groups of four separated by one space**, e.g.
+  `59ef 1a5a 00f3`. The pairing screen and the relay's notice show the same string. The
+  vectors (key bytes to display string) are in `protocol/fixtures/fingerprint.json`, read
+  by both sides. **It is a label, not an authenticator**: 48 bits tell a handful of
+  computers apart (the phone has one pinned key, so it never has to choose), but a key
+  whose first 48 bits equal a chosen value costs about 2^48 hashes (GPU-hours), so nobody
+  may be asked to compare it as a check. The pairing is authenticated by the SAS number
+  and the transcript it commits to, which a man in the middle cannot make equal; the screen
+  asks to compare the two numbers only.
 - **hello** (result) adds `identity: {alg, pub}` and the capability
   `auth.key`. Only a claim until a session proves it.
 - **Pairing** (once; safe on any transport, because the two numbers cannot
@@ -1579,7 +1592,7 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
        `denied`: **the session was sealed with a key that is not the pinned one any more** (the
        pairing was forgotten, or another computer paired since). The phone asks this at
        `relay.enable` and again at every OPEN (a new OPEN of such a session is refused with
-       `RST(policy)`); forgetting the pairing also closes the session at once (below);
+       `RST(policy)`, which does not say why: see "What `RST(policy)` means"); forgetting the pairing also closes the session at once (below);
     4. this session did `relay.enable` already: `busy`, `data: {"reason": "already_enabled"}`
        (nothing changes: the first agreement stands);
     5. the phone's switch "adb relay" is off: `opt_in_required`, `data: {"optin": "relay"}`.
@@ -1609,6 +1622,11 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
        {"reason": "relay_sessions"}`. A connection beyond the companion's
        `MAX_SESSIONS` is refused before any request (the socket is closed), so
        `relay.enable` has no error for it.
+    The order is pinned for **every** adjacent pair of rules by a fixture case in which both
+    fail (`relay.json`, `enable`; the state keys `pin_current` and `notifications` are state
+    of the PHONE: a reader of the fixtures takes the `state` map by key name, accepts keys it
+    does not know, and compares only `expect`, `field` and `data`). A client that checks the
+    rules in another order passes the fixtures only by luck: it must not.
     The request and the answer are in the schema (`relay.enable`) and in
     `protocol/fixtures/requests.json` (the parameter checks).
 - After `relay.enable` the session also accepts inner kind **0x10 RELAY**, only inside
@@ -1765,16 +1783,66 @@ Fixtures: `protocol/fixtures/relay.json`, `end_reasons`.
 |---|---|---|
 | `stopped_by_user` | the user tapped **Stop** in the notice (the switch stays on) | **no** |
 | `switched_off` | the user turned the switch off (the screen's, or the notice's Turn off) | **no** |
-| `forgotten` | the user forgot the paired computer on the phone (or the computer did, `pair.forget`). The switch goes off with it, every other sealed session of that computer also closes with `session.closing` `reason` `forgotten` | **no** |
-| `fgs_timeout` | Android ended the foreground service's time | yes, after the usual backoff |
+| `forgotten` | the paired computer was forgotten: by the user on the phone, **or by the computer itself (`pair.forget`: the answer goes first, then the close, `forgotten` all the same)**; buddy must not say "the user forgot it on the phone". The switch goes off with it. Every other sealed session of that computer also closes (below) | **no** |
+| `fgs_timeout` | Android ended the foreground service's time | yes, **with the backoff below** (never faster; at most 3 tries in a row) |
 | `notifications_off` | notifications were blocked while the relay ran (it needs its notice and Stop) | no use: `relay.enable` answers `unavailable`, `notifications_off`, until the user turns them on |
 | `shutdown` | any other orderly end (the service stops) | yes |
 
 **buddy must NOT reconnect the relay by itself after `stopped_by_user`, `switched_off` or `forgotten`:
 the user said "not now" or "not this computer" on the phone. It brings the relay up again only when the
 user acts again on the computer** (asks for adb through the phone, or starts the relay by hand).
-An automatic retry after Stop would make Stop a pause of a few seconds. This rule is normative for
+"Acts again" is a new command of the user on the computer (asking for adb through the phone again, starting the relay by hand), never a timer and never an adb server's own reconnect: the computer keeps a state `stopped` per phone, set by these three reasons and cleared by such a command. An automatic retry after Stop would make Stop a pause of a few seconds. This rule is normative for
 every client. An unknown reason (a newer phone) is treated as `shutdown`.
+
+#### The same word on a session that is not a relay
+
+Forgetting closes **every sealed session**, not only the relays. A relay session says
+`session.closing` `reason` `relay_forgotten` (with `RST(shutdown, "forgotten")` on its
+streams); **a sealed session that is not a relay (a control session) says the bare
+`forgotten`** (no `relay_` prefix, no streams). Both mean the same and a client treats both as
+`forgotten`: no automatic reconnect, no relay until the user acts. The fixtures list it
+(`relay.json`, `end_reasons`, `closing_non_relay`). A session that is not sealed is not closed
+(a pairing may be running in it).
+
+#### What `RST(policy)` means
+
+`RST(policy)` (code 4) is the phone's **refusal of that one OPEN**. It says nothing else:
+
+- It is sent for the OPEN's own checks: the switch is off, the session's pairing is gone
+  (`pin_current`), notifications are blocked, the port is outside 1024-65535 or kept out, the
+  OPEN rate, the stream limit (`max_streams`). **Which one is not told** (the text is for
+  a human, may change, and is never parsed, with one exception: a text of the form `retry in N s`
+  is waited out, see Limits).
+- It never ends the session or the relay by itself. When the relay does end (switch turned
+  off, pairing forgotten, notifications off) the phone sends `RST(shutdown)` and
+  `session.closing` with the reason, and **that** is where the computer reads why.
+- So the computer treats `RST(policy)` as "refused, this connection not made", waits at
+  least 2 s before the next OPEN (Limits), **concludes nothing about the switch** (not "the
+  switch is off", not "the pairing is gone"), and does not loop: after three `RST(policy)` in a
+  row for which no `session.closing` followed, it tells the user "the phone refuses
+  connections" and waits for the user. To find out whether the switch is on, it looks at
+  `optins` (`status`, `optins.changed`), never at the text.
+- Fixture: `relay.json`, `end_reasons`, `rst_policy`.
+
+#### The backoff after `fgs_timeout`
+
+Android can end a foreground service's time (`fgs_timeout`) and then refuses to start it
+again for the rest of its window (hours: ARCHITECTURE.md, "Foreground service type"). The
+companion's service type has no such limit on Android 14+ and so this is rare; the rule is
+still normative, because an endless restart loop would drain the phone and the user's patience:
+
+- The computer **may** start the service and the relay again by itself, **after 30 s, then
+  after 120 s, then after 600 s** (a fixed schedule, no jitter needed), **at most 3 tries in a
+  row**. A try has failed when the service start is refused (or `relay.enable` answers
+  `unavailable`), or the relay ends with `fgs_timeout` again within 60 s of its `relay.enable`.
+- After the third failed try it **stops trying by itself**, tells the user why ("Android limits
+  the phone's service for now"), and acts again only when the user does (a new command). Such a
+  command is **never delayed** by the backoff and starts the schedule again.
+- The count and the schedule start again after a relay that stayed up for 10 minutes.
+- The computer reports `unavailable` for the waiting time and does not hang the user's adb
+  command: a command during the backoff is a user's command.
+
+Fixture: `relay.json`, `end_reasons`, `fgs_timeout_backoff`.
 
 ### After the phone's side went away
 

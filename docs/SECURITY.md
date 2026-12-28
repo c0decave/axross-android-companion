@@ -50,7 +50,7 @@ each is enforced.
   the switch never carries over to the next computer, and a session sealed before the forget
   gets no relay (`denied`, also checked at every OPEN).
 - **While a relay runs the phone says so.** The service's notification names the paired computer by the key's fingerprint
-  (the phone knows no host name), counts the adb connections open, and has **Stop** (every
+  (the phone knows no host name; **the fingerprint is a label**: 48 bits tell a few computers apart, they authenticate nothing, and the pairing's SAS does that: PROTOCOL.md section 13), counts the adb connections open, and has **Stop** (every
   connection ends with RST `shutdown`, then the relay sessions; the switch stays on) and
   **Turn off** (the switch). At most two relay sessions exist for the paired computer
   (`busy`, reason `relay_sessions`): a reconnect overlaps the old session's last moments,

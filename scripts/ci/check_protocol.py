@@ -589,6 +589,20 @@ def check_enable(doc):
         if case.get("data") != data:
             problems.append(f"{where}: data {data!r}, the fixture says {case.get('data')!r}")
         seen.add((expect, (data or {}).get("reason") or (data or {}).get("optin")))
+    # (the order is pinned: every adjacent pair of the document's rules has a case in which both fail)
+    rules = [("authenticated", lambda st: not st["authenticated"]), ("sealed", lambda st: not st["sealed"]),
+             ("pin_current", lambda st: not st["pin_current"]), ("relay_enabled", lambda st: st["relay_enabled"]),
+             ("switch", lambda st: not st["switch"]), ("adbd_secure", lambda st: not st["adbd_secure"]),
+             ("notifications", lambda st: not st["notifications"]),
+             ("other_relay_sessions", lambda st: st["other_relay_sessions"] >= 2)]
+    failing = []
+    for case in enable["cases"]:
+        st = dict(enable["default_state"])
+        st.update(case["state"])
+        failing.append({i for i, (_, fails) in enumerate(rules) if fails(st)})
+    for i in range(len(rules) - 1):
+        if not any(i in f and i + 1 in f for f in failing):
+            problems.append(f"relay.json enable: no case in which both {rules[i][0]} and {rules[i + 1][0]} fail (the order is not pinned)")
     for want in [("ok", None), ("handshake_required", None), ("bad_request", None), ("denied", None), ("busy", "already_enabled"),
                  ("opt_in_required", "relay"), ("unavailable", "adbd_not_secure"), ("unavailable", "notifications_off"),
                  ("busy", "relay_sessions")]:
@@ -616,8 +630,43 @@ def check_end_reasons(doc):
     quiet = sorted(r["reason"] for r in block["reasons"] if r["no_auto_reconnect"])
     if quiet != ["forgotten", "stopped_by_user", "switched_off"]:
         problems.append(f"relay.json end_reasons: the reasons without an automatic reconnect are {quiet}")
+    non_relay = block.get("closing_non_relay") or {}
+    if non_relay.get("closing") != ["forgotten"] or non_relay.get("treat_as") != "forgotten" or not non_relay.get("no_auto_reconnect"):
+        problems.append("relay.json end_reasons: closing_non_relay must say the bare 'forgotten' is treated as forgotten, no auto reconnect")
+    policy = block.get("rst_policy") or {}
+    if policy.get("code") != 4 or policy.get("ends_session") is not False or policy.get("computer_may_conclude_switch_off") is not False:
+        problems.append("relay.json end_reasons: rst_policy must be code 4, ends no session, and tell nothing about the switch")
+    backoff = block.get("fgs_timeout_backoff") or {}
+    if backoff.get("delays_s") != [30, 120, 600] or backoff.get("max_tries") != 3 or len(backoff["delays_s"]) != backoff.get("max_tries"):
+        problems.append("relay.json end_reasons: fgs_timeout_backoff must be 30, 120, 600 s and 3 tries")
+    for phrase in ("What `RST(policy)` means", "The backoff after `fgs_timeout`", "after 30 s, then\n  after 120 s, then after 600 s",
+                   "the bare\n`forgotten`", "`forgotten` all the same"):
+        if phrase not in text:
+            problems.append(f"docs/PROTOCOL.md: the rule {phrase!r} is missing (relay.json end_reasons says it)")
     if "must NOT reconnect the relay by itself after `stopped_by_user`, `switched_off` or `forgotten`" not in text:
         problems.append("docs/PROTOCOL.md: the rule that buddy must not reconnect after stopped_by_user, switched_off or forgotten is missing")
+
+
+def group4(h):
+    return " ".join(h[i:i + 4] for i in range(0, len(h), 4))
+
+
+def check_fingerprint():
+    """The fingerprint's vectors (docs/PROTOCOL.md section 13): SHA-256 of the raw key, 12 hex, groups of four."""
+    doc = json.loads((ROOT / "protocol/fixtures/fingerprint.json").read_text(encoding="utf-8"))
+    if len(doc["vectors"]) < 3:
+        problems.append("fingerprint.json: fewer than 3 vectors")
+    for v in doc["vectors"]:
+        key = bytes.fromhex(v["key"])
+        if len(key) != 65 or key[0] != 4:
+            problems.append(f"fingerprint.json {v['name']!r}: not a 65-byte uncompressed point")
+        digest = hashlib.sha256(key).hexdigest()
+        if v["sha256"] != digest or v["display"] != group4(digest[:12]):
+            problems.append(f"fingerprint.json {v['name']!r}: display is {group4(digest[:12])!r}, sha256 {digest}")
+    text = (ROOT / "docs/PROTOCOL.md").read_text(encoding="utf-8")
+    for phrase in ("**The fingerprint**", "first 12 lowercase hex characters", "It is a label, not an authenticator"):
+        if phrase not in text:
+            problems.append(f"docs/PROTOCOL.md: {phrase!r} is missing (the fingerprint's definition)")
 
 
 def check_optins():
@@ -697,6 +746,7 @@ def main():
     check_schema()
     check_relay()
     check_optins()
+    check_fingerprint()
     check_frames()
     check_requests()
     check_sessions()
