@@ -11,7 +11,7 @@
 # - each helper's jar, built twice from clean and compared
 #   (scripts/ci/build_helper.sh; its SHA-256 as a notice);
 # - lint, reported (its errors and first warnings as annotations), not fatal;
-# - the APK: its contents, its permissions (network: INTERNET at most, for the
+# - the APK: its contents, its permissions (network: INTERNET, and no other, for the
 #   loopback-only relay: scripts/ci/check_loopback_only.py) and the merged
 #   manifest's rules (scripts/ci/check_manifest.py); the ADB helpers'
 #   classes in its dex and never called by the app
@@ -189,6 +189,10 @@ AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 # relay, relay/LoopbackConnector.java): no network API anywhere else in the
 # code, no network permission but INTERNET (docs/SECURITY.md, "Network:
 # loopback only").
+if ! grep -q 'android\.permission\.INTERNET' "$RUNNER_TEMP/permissions.txt"; then
+    annotate error "network" "the APK does not ask for INTERNET (the sealed relay needs it)"
+    exit 1
+fi
 if ! python3 -I scripts/ci/check_loopback_only.py --permissions "$RUNNER_TEMP/permissions.txt"; then
     annotate error "network" "the app's network rule (loopback only) is broken: see the log"
     exit 1

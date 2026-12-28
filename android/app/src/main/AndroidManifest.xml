@@ -3,12 +3,19 @@
 
     <!-- What the app may do: read and send SMS, read MMS (READ_SMS), hear of
          new ones, read contacts, list the SIMs (READ_PHONE_STATE), show its
-         notification, run its service. No network state, no storage, and
-         INTERNET only once the sealed adb relay ships, for its one connect to
-         127.0.0.1 (docs/SECURITY.md, "Network: loopback only"): until then
-         nothing leaves the phone but through the ADB socket. The checks
-         scripts/ci/check_manifest.py and check_loopback_only.py fail the
-         build if that changes. -->
+         notification, run its service. No network state, no storage. -->
+    <!-- INTERNET: the one network permission, and only for the sealed adb relay
+         (docs/PROTOCOL.md section 14), which makes ONE kind of connection: a TCP
+         connect to 127.0.0.1, this phone itself, to adbd's port, after its adb
+         check and only while the phone's user has the "relay" switch on. Android
+         needs the permission for any IP socket, loopback included. The rule that
+         it stays loopback is not this line but the code and its checks, in CI
+         (docs/SECURITY.md, "Network: loopback only"): no source but
+         relay/LoopbackConnector names a network API (scripts/ci/check_loopback_only.py),
+         and no compiled class but it refers to one (scripts/ci/check_app_dex.py, on the
+         built APK). No ACCESS_NETWORK_STATE, no Wi-Fi permission; scripts/ci/check_manifest.py
+         fails the build if any other network permission appears. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
@@ -172,6 +179,12 @@
             android:name=".OptOutReceiver"
             android:exported="false" />
 
+        <!-- "Stop" in the adb relay's notification: the app's own PendingIntent
+             only; it takes nothing from its intent. -->
+        <receiver
+            android:name=".RelayStopReceiver"
+            android:exported="false" />
+
         <!-- The restore question: opened from the app's own notification. -->
         <activity
             android:name=".RestoreActivity"
@@ -191,7 +204,7 @@
                  whoever reviews the app) -->
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Answers the computer its user attached over USB debugging (ADB) through a local socket, for as long as that computer is attached; its only network use is a connect to the phone itself (127.0.0.1) for the sealed adb relay" />
+                android:value="Answers the computer its user attached over adb through a local socket for as long as that computer is attached; and, only when its user turned the relay on in the app, carries that computer's adb connection through a secure channel to this phone's own debugging service (127.0.0.1, nothing else leaves the phone)" />
         </service>
 
         <!-- The companion's own send results (its PendingIntents): from the

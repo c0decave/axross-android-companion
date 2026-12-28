@@ -6,9 +6,14 @@
 Default: the source manifest. In CI also the merged one the build made
 (what is in the APK). Rules:
 
-- the permissions asked for are exactly the list below (INTERNET too once
-  the relay ships: allowed, not required, and held to loopback by
-  scripts/ci/check_loopback_only.py), no network state, no storage;
+- the permissions asked for are exactly the list below: INTERNET is on it
+  (the sealed adb relay's connect to 127.0.0.1 needs it) and is the ONLY
+  network permission - no network state, no Wi-Fi, no storage. That the
+  connect stays on loopback is not the manifest's to say: it is held by
+  scripts/ci/check_loopback_only.py (the sources) and check_app_dex.py (the
+  built APK);
+- the listening service's special-use subtype says what the service does,
+  the relay and its loopback limit included (Android 14+ and a reviewer read it);
 - the components that are exported are exactly the list below, each with
   the permission that guards it (or none, for the launcher and the compose
   screen); every other component says exported="false";
@@ -45,11 +50,16 @@ PERMISSIONS = {
     "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
     # review 4: the screen kept on for a computer session (its own switch)
     "android.permission.WAKE_LOCK",
+    # revision 6: the sealed relay's one connect to 127.0.0.1 (docs/SECURITY.md,
+    # "Network: loopback only"); the code is held to loopback by
+    # scripts/ci/check_loopback_only.py and check_app_dex.py, not by this line
+    "android.permission.INTERNET",
 }
-# allowed, not required: the sealed relay's one connect to 127.0.0.1
-# (docs/SECURITY.md, "Network: loopback only"; the code is held to it by
-# scripts/ci/check_loopback_only.py)
-OPTIONAL_PERMISSIONS = {"android.permission.INTERNET"}
+OPTIONAL_PERMISSIONS = set()
+# words the CompanionService's special-use subtype must hold (the relay is a network use of a service
+# that said "no network" before; a text that leaves it out would mislead Android's reviewers)
+SUBTYPE_WORDS = ("127.0.0.1", "relay", "secure channel")
+SUBTYPE = "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
 # component -> the permission a caller needs (None: anyone, on purpose)
 EXPORTED = {
     "MainActivity": None,
@@ -96,6 +106,16 @@ def check(path, problems, source):
         problems.append(f"{where}: cleartext traffic allowed")
     if source and app.get(A + "debuggable") is not None:
         problems.append(f"{where}: android:debuggable is set in the source")
+    for svc in app.iter("service"):
+        if short(svc.get(A + "name", "")) != "CompanionService":
+            continue
+        values = [p.get(A + "value", "") for p in svc.iter("property") if p.get(A + "name") == SUBTYPE]
+        if len(values) != 1:
+            problems.append(f"{where}: CompanionService needs exactly one {SUBTYPE}")
+        else:
+            for word in SUBTYPE_WORDS:
+                if word not in values[0]:
+                    problems.append(f"{where}: the special-use subtype does not say \"{word}\"")
     seen = set()
     for tag in COMPONENTS:
         for e in app.iter(tag):

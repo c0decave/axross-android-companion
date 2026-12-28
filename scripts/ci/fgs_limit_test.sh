@@ -12,6 +12,16 @@
 # start (a client that connects again) is answered, and the app's process
 # never crashed ("did not then call Service.startForeground()").
 #
+# The relay case (revision 6): the same service, with the phone's "relay"
+# switch on (written into the debug app's own preferences with run-as: only
+# the debug build, only in this test), must advertise the capability "relay"
+# in hello, refuse relay.enable on a session that is not sealed (denied, and
+# no state of the relay left behind), stay in the foreground, and stop
+# advertising the capability when the switch is off. A SEALED relay session
+# held past the limit needs a client that does the key exchange (P-256 and
+# AES-GCM; the Python client here has only the standard library): that run is
+# the real-phone test of docs/ARCHITECTURE.md, "The relay's lifecycle".
+#
 # Leaves steps.log, logcat.txt and dumpsys.txt in the output directory; what
 # it found is also an annotation of the job (logs may be out of reach).
 set -u
@@ -44,6 +54,8 @@ sh_() { adb shell "$@" </dev/null 2>&1 | tr -d '\r'; }
 app_log() { adb logcat -d -s axross-companion:V </dev/null 2>/dev/null; }
 app_pid() { sh_ pidof "$PACKAGE" | awk '{print $1}'; }
 token() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+TOKEN_NOW=
+HERE=$(cd "$(dirname "$0")" && pwd)
 # the service's record: there, and in the foreground
 service_state() {
     sh_ dumpsys activity services "$PACKAGE/$CLASSES.CompanionService" > "$OUT/dumpsys.txt"
@@ -56,7 +68,8 @@ service_state() {
     fi
 }
 start_service() {
-    sh_ am start-foreground-service -n "$PACKAGE/$CLASSES.CompanionService" --es token "$(token)" \
+    TOKEN_NOW=$(token)
+    sh_ am start-foreground-service -n "$PACKAGE/$CLASSES.CompanionService" --es token "$TOKEN_NOW" \
         | grep -v -i token >> "$OUT/steps.log"
 }
 crashed() {
@@ -122,6 +135,56 @@ if [ -n "$CRASH" ]; then
 else
     say "PASS: no crash"
 fi
+
+# -- the relay case ---------------------------------------------------------------------------
+# the phone's switch "relay", set as the app's own preferences (a debug build allows run-as)
+set_relay_switch() { # on|off
+    local xml
+    xml="<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><boolean name=\"relay\" value=\"$([ "$1" = on ] && echo true || echo false)\" /></map>"
+    sh_ am force-stop "$PACKAGE" >/dev/null
+    printf '%s' "$xml" | adb shell "run-as $PACKAGE sh -c 'mkdir -p shared_prefs && cat > shared_prefs/optins.xml'" >> "$OUT/steps.log" 2>&1
+}
+relay_hello() { # prints "caps=<yes|no> optin=<true|false|none>"
+    adb forward tcp:38999 localabstract:axross-companion >/dev/null 2>&1
+    python3 -I "$HERE/companion_client.py" --port 38999 --token "$TOKEN_NOW" call hello 2>/dev/null \
+        | python3 -I -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+    print("caps=" + ("yes" if "relay" in d.get("capabilities", []) else "no"), "optin=" + str(d.get("optins", {}).get("relay", "none")).lower())
+except Exception:
+    print("caps=error optin=error")'
+}
+set_relay_switch on
+start_service
+sleep 6
+GOT=$(relay_hello)
+say "relay switch on: $GOT"
+case "$GOT" in
+    "caps=yes optin=true") say "PASS: hello advertises relay while the switch is on" ;;
+    *) say "FAIL: the switch is on, hello says: $GOT" ;;
+esac
+ANSWER=$(python3 -I "$HERE/companion_client.py" --port 38999 --token "$TOKEN_NOW" call relay.enable '{"ver":1}' 2>/dev/null | tr -d '\n ')
+case "$ANSWER" in
+    *'"error":"denied"'*) say "PASS: relay.enable on a session that is not sealed is denied" ;;
+    *) say "FAIL: relay.enable on an unsealed session: ${ANSWER:-no answer}" ;;
+esac
+STATE=$(service_state)
+case "$STATE" in
+    foreground*) say "PASS: the service is in the foreground with the relay switch on" ;;
+    *) say "FAIL: with the relay switch on the service is $STATE" ;;
+esac
+set_relay_switch off
+start_service
+sleep 6
+GOT=$(relay_hello)
+say "relay switch off: $GOT"
+case "$GOT" in
+    "caps=no optin=false") say "PASS: hello does not advertise relay while the switch is off" ;;
+    *) say "FAIL: the switch is off, hello says: $GOT" ;;
+esac
+adb forward --remove tcp:38999 >/dev/null 2>&1
+CRASH=$(crashed)
+[ -z "$CRASH" ] && say "PASS: no crash in the relay case" || say "FAIL: a crash in the relay case: $(printf '%s' "$CRASH" | head -1 | cut -c1-200)"
 
 adb logcat -d </dev/null > "$OUT/logcat.txt" 2>/dev/null
 {

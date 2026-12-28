@@ -3,7 +3,9 @@
 #   bash scripts/ci/verify_release.sh VERSION
 # Signed (apksigner), by the certificate $EXPECTED names when it is set
 # (the repository variable COMPANION_CERT_SHA256), asking for no network
-# permission but INTERNET (the relay's loopback connect); copied to release/axross-android-companion-VERSION.apk; its
+# permission but INTERNET, which it must ask for (the sealed relay's connect to
+# 127.0.0.1; that it stays loopback is held by check_loopback_only.py and
+# check_app_dex.py, not by the permission); copied to release/axross-android-companion-VERSION.apk; its
 # entries the same as an unsigned rebuild's, and the ADB helpers in its dex
 # checked (scripts/ci/check_helpers_in_apk.py).
 set -euo pipefail
@@ -59,7 +61,11 @@ else
 fi
 AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 # (INTERNET itself is the sealed relay's connect to 127.0.0.1, held to that by
-# check_loopback_only.py; any other network permission is an error)
+# check_loopback_only.py and check_app_dex.py - the permission cannot say it;
+# it must be there, any other network permission is an error)
+if ! "$AAPT2" dump permissions "$BUILT" | grep -q 'android\.permission\.INTERNET'; then
+    echo "::error::the APK does not ask for INTERNET (the sealed relay needs it)"; exit 1
+fi
 if "$AAPT2" dump permissions "$BUILT" | grep -q -E 'android\.permission\.(ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_NETWORK_STATE|CHANGE_WIFI_STATE|CHANGE_WIFI_MULTICAST_STATE|NEARBY_WIFI_DEVICES)'; then
     echo "::error::the APK asks for a network permission beyond INTERNET"; exit 1
 fi
