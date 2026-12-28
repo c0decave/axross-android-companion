@@ -43,7 +43,7 @@ list: the [README's quickstart](../README.md#quickstart).
   pinned in [security/release-keys.txt](../security/release-keys.txt)).
 - **Updates come from the computer.** The companion never fetches
   anything (its only socket is a connect to the phone's own 127.0.0.1 for the sealed adb
-  relay; docs/SECURITY.md). axross-android-buddy and axross
+  relay, when the user switched it on; docs/SECURITY.md). axross-android-buddy and axross
   download a release on the computer, check the signature and the checksum,
   and install it over ADB.
 
@@ -60,7 +60,8 @@ list: the [README's quickstart](../README.md#quickstart).
 | POST_NOTIFICATIONS (Android 13+) | the "connected" notification, the restore question | yes |
 | FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE (Android 14+), FOREGROUND_SERVICE_DATA_SYNC (Android 10-13) | the listening service | install-time |
 | FOREGROUND_SERVICE_MEDIA_PROJECTION | the screen stream (switch `screen`) | install-time |
-| WAKE_LOCK | the screen kept on (switch `keep_awake`) | install-time |
+| WAKE_LOCK | the screen kept on (switch `keep_awake`); the CPU kept awake while an adb relay carries data (switch `relay`) | install-time |
+| INTERNET | the sealed adb relay's one connect to the phone's own 127.0.0.1 (switch `relay`, off by default); no other network use | install-time |
 | **The default SMS app role** | delete, mark read, restore | **no: always the user's tap on the phone** |
 
 ¹ SMS and call-log permissions are "hard restricted" since Android 10: only an

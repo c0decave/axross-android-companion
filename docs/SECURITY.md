@@ -10,8 +10,7 @@ each is enforced.
   server. The one exception is the sealed adb relay (docs/PROTOCOL.md, section
   14): when a paired computer asks for it, and the user's switch for it is on, the
   companion makes **one TCP connect to 127.0.0.1** (the phone's own adbd), after
-  checking that the port speaks adb. That is why the app asks for INTERNET once the
-  relay ships, and for nothing else of the network: no network state, no Wi-Fi
+  checking that the port speaks adb. That is why the app asks for INTERNET, and for nothing else of the network: no network state, no Wi-Fi
   state, no storage. Android does not let an app hold INTERNET for one address, so
   the limit is kept by the code and by CI, as a check against accidents and review
   slips and not as a proof: `scripts/ci/check_loopback_only.py` fails the build when
@@ -31,8 +30,35 @@ each is enforced.
   network system service by string or a URL, so a name hidden from the source check
   (a unicode escape, a computed class name) still shows. Neither is a proof: a class
   name built at run time is in no string.
-  Until the relay's service is wired in (this source tree has its protocol and
-  connector, not yet their use) the manifest asks for no INTERNET at all.
+  The manifest asks for INTERNET (and `check_manifest.py` and `verify_release.sh` fail
+  when it is missing or any other network permission appears): the permission cannot
+  say "loopback", the two checks above are what does.
+- **The relay is off until the phone's user turns it on.** One switch, "adb relay", in
+  the app's screen (default off; no request, intent or extra turns it on, the shell's
+  `show_optin relay` only opens the screen at it). The screen says what it means before
+  it is touched: the paired computer can use adb on this phone, which is a shell,
+  files, installing and removing apps; the relay's connection goes through the secure
+  channel between the computer and the app; adbd's own port 5555 stays plaintext while
+  `adb tcpip` is on. `hello` offers the capability `relay` only while the switch is on;
+  `relay.enable` with it off answers `opt_in_required` (`optin: "relay"`); the switch is
+  also read at every OPEN, so turning it off refuses new connections at once and ends
+  the running ones (RST with the reason `shutdown`, then the session closes with
+  `relay_shutdown`). Forgetting the paired computer ends every relay too.
+- **While a relay runs the phone says so.** The service's notification (not dismissible,
+  it is the foreground service's) names the paired computer by the key's fingerprint
+  (the phone knows no host name), counts the adb connections open, and has **Stop** (every
+  connection ends with RST `shutdown`, then the relay sessions; the switch stays on) and
+  **Turn off** (the switch). At most two relay sessions exist for the paired computer
+  (`busy`, reason `relay_sessions`): a reconnect overlaps the old session's last moments,
+  nothing more.
+- **Builds.** `relay.enable` is refused (`unavailable`, `adbd_not_secure`) only on an
+  `eng` build. An app cannot read `ro.adb.secure`; a `userdebug` phone may run adbd
+  without authentication, the companion cannot tell and says so in the document and the
+  screen; the computer must treat `OPENED.first` 3 (CNXN) as "no authentication" and
+  refuse or warn.
+- **The first install.** The relay's channel cannot protect the install that puts the
+  companion on the phone, nor the first start over an unprotected adb connection: trust
+  only a cable (USB) or an install on the phone itself.
 - **What the relay does not protect.** adbd's own listener is **plaintext and not
   closed by the relay**. While `adb tcpip` is on (port 5555, until the phone reboots),
   adbd listens on every interface, on every Android version: any host that can route

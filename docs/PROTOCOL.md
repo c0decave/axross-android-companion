@@ -1598,7 +1598,8 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
 - After `relay.enable` the session also accepts inner kind **0x10 RELAY**, only inside
   SEALED (kind 4). Before it, on an unsealed session, or in the clear, kind 0x10 is a
   broken stream (`protocol_error`). On a relay session no JSON method but `ping` and
-  `relay.*` is served (one job per session). A relay session counts as one of the
+  `relay.*` is served (one job per session; anything else, `subscribe` included, is
+  answered `denied`). A relay session counts as one of the
   `MAX_SESSIONS`.
 
 ### Relay frames
@@ -1720,6 +1721,28 @@ a stream the phone answered with `RST(policy)` at once is an ended stream for th
 that moment. A frame for a stream that was never opened,
 or that the peer ended (its RST, or both FINs and nothing owed), or after the 10 s, is a
 `protocol_error`.
+
+### When the phone's side goes away
+
+What the computer sees, by what happened on the phone (the app's lifecycle is in
+docs/ARCHITECTURE.md, "The relay's lifecycle"). In no row does a stream hang, and in no row
+does a stream end *cleanly* (FIN) that did not:
+
+| On the phone | What the computer sees |
+|---|---|
+| Stop in the notification, the switch turned off, the paired computer forgotten, the service stopped in an orderly way (the user, `fgs_timeout`) | `RST(shutdown)` for every stream, then `session.closing` with `reason` `relay_shutdown`, then the carrier's end. The computer says "the phone stopped the relay" |
+| the app's process is killed (low memory, Force stop, a vendor's task killer, a crash) | no frame at all, but the carrier's adb stream closes at once (adbd sees the phone-side socket go): EOF without FIN or RST. Every stream is a reset toward the adb server (`transport_ended`); the loopback sockets to adbd close with the process, so adbd drops the inner transport too. No data in flight is reported as done |
+| the app is alive but frozen or cut off (Doze, a cached-app freezer, the carrier stuck) | nothing arrives: the computer's PING goes unanswered, two misses end the session (`dead_peer`): about 22 s with the default `silence_ms` of 10 s. A phone that cannot write to a stuck carrier closes it after 60 s (the session's slow-reader rule) |
+| the computer's relay frames break a rule | `session.closing` `protocol_error`, every stream reset |
+| a limit: more than 2 relay sessions for the paired computer | `relay.enable` answers `busy`, `data.reason` `relay_sessions`; nothing else changes |
+
+The relay is never restarted by the phone: `START_NOT_STICKY`, no boot receiver. After any
+row above the computer starts the service again (`am start-foreground-service` over its
+carrier, with a fresh token), opens a new session, does `secure.begin` and `relay.enable`
+again, and opens new streams; a stream is never resumed. If the switch was turned off,
+`relay.enable` answers `opt_in_required` and the computer opens the screen at the switch
+(`show_optin relay`). Stop leaves the switch on: the computer may bring the relay up again
+at once, which is why Stop is the user's "now" and "Turn off" is the user's "not again".
 
 ### Liveness
 
@@ -1845,5 +1868,9 @@ the one the computer saw (no API for an app), so it does not claim to.
   (bytes, frames, round-trip time).
 - **Network permission.** The relay is why the app may hold INTERNET, for 127.0.0.1 only,
   as above.
-- **Reasons the session reports:** `protocol_error`, `dead_peer`, `transport_ended`,
-  `sink_failed`, `shutdown`.
+- **Reasons the session reports** (the mux's, in the log and as `relay_<reason>` in
+  `session.closing` where the phone can still send it): `protocol_error`, `dead_peer`,
+  `transport_ended`, `sink_failed`, `shutdown`.
+- **The capability.** `hello` lists `relay` only while the phone's switch "relay" is on and
+  the phone has its key (`auth.key`); `optins.relay` says the switch's state either way.
+  A computer that finds `optins.relay` but no capability asks the user to turn the switch on.

@@ -88,6 +88,49 @@ no specialUse and no limit: dataSync stays there.
 `scripts/ci/fgs_limit_test.sh` (CI, Android 16) shortens the limit with
 Android's own knob and holds the service past it, with a second start.
 
+**The relay's lifecycle (revision 6, docs/PROTOCOL.md section 14).** The relay adds no
+service: a relay session is a session of the listening service (specialUse on Android 14+,
+no time limit), and the five-minute idle stop already waits while any session is open.
+Nothing here restarts by itself: `START_NOT_STICKY`, no boot receiver, no alarm; the
+computer starts the service (the only starter allowed in the background on Android 12+ is the
+shell's `am start-foreground-service`) and opens the relay again. What the relay adds:
+
+- *The classes.* `relay/RelayHub` (plain Java, JVM-tested) holds the relay sessions, the
+  limit of two per paired computer (the phone has one pinned key, so "per phone"), the
+  switch (read at `relay.enable` and again at every OPEN) and Stop; `relay/WakeLockPolicy`
+  decides the wake lock; `RelayGlue` (Android: PowerManager, the notification) only
+  carries them out. `Session` knows two things: `relay.enable` (answered on the reader
+  thread, like `secure.begin`, so that the relay's first frame is the next one read) and kind
+  0x10, which goes to the relay's mux and never blocks (`sendRelay` returns once the
+  session's one writer has written the frame, so PINGs and RSTs are not queued behind
+  data).
+- *The notification* is the service's own (one, ongoing, low importance): while a relay
+  session exists it says "axross carries adb for the computer with key ..." and how many adb
+  connections are open, "through the secure channel", with **Stop** (RST `shutdown` for every
+  stream, then the relay sessions; the switch stays on) and **Turn off**. It names the key's
+  fingerprint because the phone knows no computer name.
+- *The wake lock* is a PARTIAL_WAKE_LOCK (the existing WAKE_LOCK permission), taken only while
+  at least one relay stream is open **and bytes crossed within the last ten minutes**, always
+  with a ten-minute timeout, renewed every five while data flows, released when the last
+  stream ends. An idle adb connection lets it lapse (the phone may sleep; the carrier's PINGs
+  then tell the computer what became of it). No Wi-Fi lock: the loopback leg needs no radio,
+  and `WifiManager` is one of the names the loopback rule keeps out of the code.
+- *Doze and battery.* A foreground service is not stopped by Doze, but Doze may still restrict
+  a background app's network, and loopback is not exempt on every vendor's build; vendors'
+  task killers end the process whatever it holds. The computer's setup step offers the
+  battery-unrestricted settings; what a killed or frozen app looks like is in PROTOCOL.md,
+  "When the phone's side goes away". To be confirmed on real phones (screen off for 30
+  minutes, Android 14 to 16, Samsung, Xiaomi, OnePlus).
+- *Android 14, 15, 16.* Android 14: the service is started by the shell (allowed in the
+  background); the relay never starts it. Android 15: specialUse has no six-hour timeout (the
+  case `scripts/ci/fgs_limit_test.sh` holds); if Android calls `onTimeout` anyway, the relay
+  ends like Stop does (RST `shutdown` for every stream, then the sessions). Android 16: the new local-network
+  permission applies to LAN access; whether a loopback connect is affected is to be
+  confirmed on a phone (the design's Q6).
+- *The service stops* (`onDestroy`, the user's force stop is the exception - nothing runs
+  then): the relay's streams get RST `shutdown` on a thread of their own (the main thread
+  does not wait for the frames to go out), then the sessions close.
+
 **Started by the shell.** The service is exported with
 `android:permission="android.permission.DUMP"`: the shell (and root) hold
 DUMP, apps cannot (it is signature/privileged/development). Even if

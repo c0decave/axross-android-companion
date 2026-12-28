@@ -8,12 +8,13 @@ What it gives the computer:
 * New messages at once, even when another app is the default SMS app.
 * Backup and restore: a streamed export of everything; SMS restore only after you agree on the phone.
 * Screen, input and clipboard for the computer: each behind its own switch, off by default.
+* adb relay (optional, off by default): the computer's adb over a secure channel to the phone's own debugging service, with a notification and Stop while it runs.
 * Messenger help: mirrored notifications, quick reply (opt-in).
 
 Privacy and safety:
 
-* Nothing goes online: the app talks to no server, opens no listening port and asks for no network permission in this version. A later version will add a relay for the computer's adb traffic; it will ask for INTERNET only to connect to the phone's own 127.0.0.1, and CI checks the code and the built app for that (a check against accidents, not a proof). Everything else leaves the phone only through the ADB connection you allowed.
-* adb's own network port is not made private by this app: while `adb tcpip` is on (port 5555, until the phone reboots) it stays open and plaintext on the phone's network. Prefer USB or Wireless debugging (TLS).
+* Nothing goes online: the app talks to no server and opens no listening port. Its one network permission, INTERNET, is for an optional adb relay (off until you turn it on in the app): it connects only to the phone's own 127.0.0.1 and carries your computer's adb traffic through a secure channel between the computer and the app, and CI checks the code and the built app for that (a check against accidents, not a proof). Everything else leaves the phone only through the ADB connection you allowed.
+* adb's own network port is not made private by this app or its relay: while `adb tcpip` is on (port 5555, until the phone reboots) it stays open and plaintext on the phone's network. Prefer USB or Wireless debugging (TLS). The relay lets the paired computer do what adb can: turn it on only for a computer you trust, and install the app by cable or on the phone itself.
 * Only ADB can talk to it: a local socket for the ADB shell only, and a token handshake on both ends.
 * No message text, number or name is logged.
 * Small and auditable: Java only, no library in the APK, no tracking, no ads.

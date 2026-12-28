@@ -86,7 +86,7 @@ The table and the details: [INSTALL.md](INSTALL.md#permissions).
 
 Full rules and where each is enforced: [SECURITY.md](SECURITY.md).
 
-- **Network: none today, loopback only once the relay ships**: no server, no listening network socket (the abstract local socket for ADB is not one), and no network permission in this version. The sealed adb relay is not in it yet; once it ships its one network socket is a connect to 127.0.0.1 (needing INTERNET). `scripts/ci/check_loopback_only.py` (the sources), `scripts/ci/check_app_dex.py` (the compiled classes), the manifest check and the built APK's permissions check that - against accidents, not as a proof; docs/SECURITY.md says what that does and does not protect. **adb's own network port stays plaintext and open while `adb tcpip` is on** (port 5555, until the phone reboots, on every interface): the app cannot close it, and the relay will not either. Wireless debugging's port is TLS; USB needs no port.
+- **Network: loopback only**: no server, no listening network socket (the abstract local socket for ADB is not one). The one network permission is INTERNET, for the sealed adb relay: with the switch "adb relay" on (off by default; the screen says what it means, and a notification with Stop shows while a relay runs) the app makes one TCP connect to the phone's own 127.0.0.1 and carries the paired computer's adb traffic, through the secure channel between the computer and the app, to adbd. `scripts/ci/check_loopback_only.py` (the sources), `scripts/ci/check_app_dex.py` (the compiled classes), the manifest check and the built APK's permissions check that - against accidents, not as a proof; docs/SECURITY.md says what that does and does not protect. **adb's own network port stays plaintext and open while `adb tcpip` is on** (port 5555, until the phone reboots, on every interface): the app cannot close it, and the relay does not either. Wireless debugging's port is TLS; USB needs no port. The relay is not an installation channel: the first install is only as trusted as the cable or the phone it came through.
 - **Only ADB**: an abstract socket that serves only uid 2000 (shell/adbd) and 0 (root).
 - **Exported only where needed**: the launcher (takes no token); the service,
   its start activity and the shell's other activities (guarded by DUMP, which
@@ -168,7 +168,7 @@ The steps in full: [RELEASING.md](RELEASING.md#releasing).
 
 - **checks**: pinned actions and Gradle versions, protocol and manifest checks.
 - **build**: unit tests, the APK and each helper's jar built twice and
-  compared, no network permission in the APK but INTERNET (loopback only, once the relay ships), and no class but the relay's one connector referring to a socket (read from the compiled code).
+  compared, INTERNET as the one network permission in the APK (loopback only), and no class but the relay's one connector referring to a socket (read from the compiled code).
 - **smoke**: emulators, Android 14 must pass, Android 8.0 is reported.
 - **Supply chain**: Gradle's dependencies verified by SHA-256; the APK holds
   only this repository's classes.

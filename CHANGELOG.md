@@ -2,8 +2,48 @@
 
 ## Unreleased
 
-The sealed adb relay, protocol and connector (milestone 1; no service glue yet,
-the app does not use it and asks for no INTERNET until it does).
+**The sealed adb relay, on the phone** (milestones 1 and 2: the protocol and the
+Android glue; the computer's side is in axross-android-buddy and axross). Off until
+the phone's user turns the switch "adb relay" on.
+
+Milestone 2, the Android glue:
+
+- **INTERNET is in the manifest** - the one network permission, for the relay's one
+  connect to 127.0.0.1. The manifest comment, `check_manifest.py` (now: INTERNET
+  required, no other network permission), `build.sh` and `verify_release.sh` say it;
+  that it stays loopback is held by `check_loopback_only.py` (sources) and
+  `check_app_dex.py` (the built APK), as before. The service's special-use subtype
+  names the relay and its loopback limit (`check_manifest.py` checks the words).
+- **`relay.enable` and kind 0x10 are wired into `Session`**: on a sealed session
+  `relay.enable` makes the relay (answered on the reader thread, the answer before the
+  relay's first frame); a relay frame on any other session is a `protocol_error`;
+  `sendRelay` returns once the one writer wrote the frame, so PINGs and RSTs never wait
+  behind data. `hello` offers the capability `relay` only while the switch is on.
+- **`relay/RelayHub`** (plain Java): the relay sessions, at most 2 for the paired
+  computer (`busy`, `relay_sessions`), the switch (read at `relay.enable` and at every
+  OPEN), `eng` refused and `userdebug` allowed (documented), Stop. **`WakeLockPolicy`**:
+  a partial wake lock only while a relay stream is open and bytes crossed in the last
+  10 minutes, always with a timeout, no Wi-Fi lock.
+- **The screen's switch "adb relay"** (off by default) with the text of what turning it on
+  means: adb through the secure channel, everything adb can do, port 5555 stays
+  plaintext while `adb tcpip` is on, the first install is not protected by the relay.
+- **The notification** while a relay runs names the paired computer (the key's
+  fingerprint: the phone knows no host name), counts the adb connections, and has Stop
+  (RST `shutdown` for every stream, then the relay sessions) and Turn off. The switch
+  turned off, the pairing forgotten, the service stopped or timed out end the relays the
+  same way; a process that is killed leaves the computer a carrier that ends at once (no
+  hang): docs/PROTOCOL.md, "When the phone's side goes away".
+- **Tests:** `RelaySessionTest` (a real sealed Session and a client that does what buddy
+  does: capability, the order of `relay.enable`'s answers, the busy limit, Stop, the switch
+  turned off, `eng`/`userdebug`/`user`, a carrier that ends, a broken frame),
+  `WakeLockPolicyTest`; `RelayFlowTest.aPingIsSentEveryTenSecondsEvenWhenTrafficFlows`
+  waits for the PONG before the next round; `fgs_limit_test.sh` has a relay case
+  (the capability and `denied` on an unsealed session, with the switch on and off).
+- **Not tested without a real phone:** the loopback connect to adbd, Doze and vendors'
+  task killers, the notification and the wake lock themselves; a sealed relay held past
+  Android 15's limit. docs/ARCHITECTURE.md, "The relay's lifecycle".
+
+Milestone 1, the protocol and connector.
 
 Fix round 1 of the review of milestone 1.
 
