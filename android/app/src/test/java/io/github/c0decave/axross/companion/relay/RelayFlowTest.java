@@ -447,13 +447,19 @@ public class RelayFlowTest {
             Thread.sleep(30);
             l.advance(10_000);
         }
-        int pings = 0;
-        for (RelayFrame f : new ArrayList<>(l.toPhone)) {
-            if (f.type == RelayFrame.PING) {
-                pings++;
+        // (the last PING may still be in the writer thread: wait for it, never sleep)
+        Link.await("three pings", new Callable<Boolean>() {
+            @Override
+            public Boolean call() {
+                int pings = 0;
+                for (RelayFrame f : new ArrayList<>(l.toPhone)) {
+                    if (f.type == RelayFrame.PING) {
+                        pings++;
+                    }
+                }
+                return pings >= 3;
             }
-        }
-        assertTrue("pings " + pings, pings >= 3);
+        });
         assertFalse(l.computer.isClosed());
     }
 
