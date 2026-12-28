@@ -1,6 +1,6 @@
 {
   "name": "the relay's frames (docs/PROTOCOL.md section 14)",
-  "description": "Payloads of inner frames of kind 0x10, as hex: type u8, sid u16, body, all big-endian. 'frames': each decodes to exactly the fields given (first: STLS 1, AUTH 2, CNXN 3; data as hex unless data_len, which comes with data_first and data_last, the first and last 4 bytes as hex; token as 16 hex digits). 'errors': each must make a reader end the session (protocol_error). 'scripts': the stateful rules (credit, ids, limits, late frames after a reset) as sequences of steps for the PHONE's side of one session; see 'script_format'. The companion's RelayFrameTest and RelayScriptTest and buddy's relay codec read THIS file; the repositories keep it byte for byte. scripts/ci/check_protocol.py decodes the frames with a reader of its own and replays the scripts against a small model of the rules.",
+  "description": "Payloads of inner frames of kind 0x10, as hex: type u8, sid u16, body, all big-endian. 'frames': each decodes to exactly the fields given (first: STLS 1, AUTH 2, CNXN 3; data as hex unless data_len, which comes with data_first and data_last, the first and last 4 bytes as hex; token as 16 hex digits). 'errors': each must make a reader end the session (protocol_error). 'scripts': the stateful rules (credit, ids, limits, late frames after a reset) as sequences of steps for the PHONE's side of one session; see 'script_format'. The companion's RelayFrameTest and RelayScriptTest and buddy's relay codec read THIS file; the repositories keep it byte for byte. scripts/ci/check_protocol.py decodes the frames with a reader of its own and replays the scripts against a small model of the rules. 'enable': every answer of relay.enable as a case (request, state, expected code and data) for the phone's handler and for the computer's reader.",
   "limits": {
     "version": 1,
     "frame_max": 16384,
@@ -31,7 +31,10 @@
     "ended_streams_max": 256,
     "ended_streams_ms": 10000,
     "ended_frames_max": 64,
-    "open_credit_min": 256
+    "open_credit_min": 256,
+    "credit_batch_divisor": 4,
+    "relay_sessions_per_computer": 2,
+    "ended_frames_scope": "per stream"
   },
   "frames": [
     {
@@ -423,7 +426,7 @@
     "steps": {
       "in": "hex of one relay frame from the computer. Optional 'repeat': N (the same frame N times). Optional 'expect': 'protocol_error' - this frame ends the session (the phone aborts every pipe and the script ends); without it the frame must be accepted.",
       "out": "the phone's next frame: an object with 'type' and the fields given (sid, code, first, credit, len = data length, token); other fields are not compared (an RST's text is for people).",
-      "adbd": "what adbd does from now on: 'stall' (takes no data, writes block), 'fail_write' (the next write fails), 'refuse' (connects are refused), or 'say' with 'sid' and 'len' (adbd sends len bytes 0,1,2..., the phone forwards them as one DATA frame; len at most 16384).",
+      "adbd": "what adbd does from now on: 'stall' (takes no data, writes block), 'fail_write' (the next write fails), 'refuse' (connects are refused), 'eof' with 'sid' (adbd closes its side of that stream: the phone sends FIN), or 'say' with 'sid' and 'len' (adbd sends len bytes 0,1,2..., the phone forwards them as one DATA frame; len at most 16384).",
       "wait_ms": "real time passes (a step that must not have an effect yet gets time to show it)."
     },
     "order": "A step runs after the effects of the earlier ones are visible; 'out' waits for the frame. Frames the phone sends that no 'out' names (none, in these scripts) would fail the script."
@@ -1055,6 +1058,701 @@
           "expect": "protocol_error"
         }
       ]
+    },
+    {
+      "name": "late_credit_after_both_fins",
+      "description": "Both sides ended with FIN (the phone's adbd closed, the peer sent its FIN): the stream is done, but the peer's CREDITs for what the phone sent may still be in flight: exactly the 1000 bytes (cost 1000) it was sent, in any pieces, not one more.",
+      "steps": [
+        {
+          "in": "01000115b30000004000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 1000
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 1000
+          }
+        },
+        {
+          "adbd": "eof",
+          "sid": 1
+        },
+        {
+          "out": {
+            "type": "FIN",
+            "sid": 1
+          }
+        },
+        {
+          "in": "050001"
+        },
+        {
+          "wait_ms": 150
+        },
+        {
+          "in": "04000100000258"
+        },
+        {
+          "in": "04000100000190"
+        },
+        {
+          "in": "04000100000001",
+          "expect": "protocol_error"
+        }
+      ]
+    },
+    {
+      "name": "late_credit_one_piece_over_after_both_fins",
+      "description": "The same: one CREDIT for 1001 when 1000 were sent is beyond what was sent.",
+      "steps": [
+        {
+          "in": "01000115b30000004000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 1000
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 1000
+          }
+        },
+        {
+          "adbd": "eof",
+          "sid": 1
+        },
+        {
+          "out": {
+            "type": "FIN",
+            "sid": 1
+          }
+        },
+        {
+          "in": "050001"
+        },
+        {
+          "wait_ms": 150
+        },
+        {
+          "in": "040001000003e9",
+          "expect": "protocol_error"
+        }
+      ]
+    },
+    {
+      "name": "credit_returned_in_quarters_of_the_window_small_frames",
+      "description": "The phone receives 1-byte frames (cost 256 each) and returns credit only after the socket write, batched at window/4 = 4096 of cost: 15 frames (3840) return nothing, the 16th makes one CREDIT of 4096 (the cost, not 16 bytes).",
+      "steps": [
+        {
+          "in": "01000115b30000004000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "in": "03000178",
+          "repeat": 15
+        },
+        {
+          "wait_ms": 300
+        },
+        {
+          "in": "03000178"
+        },
+        {
+          "out": {
+            "type": "CREDIT",
+            "sid": 1,
+            "credit": 4096
+          }
+        }
+      ]
+    },
+    {
+      "name": "credit_batches_count_cost_not_length",
+      "description": "Frames of 1000 bytes: four (4000) are below window/4 = 4096 and return nothing; the fifth makes one CREDIT of 5000.",
+      "steps": [
+        {
+          "in": "01000115b30000004000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "in": "03000107070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707",
+          "repeat": 4
+        },
+        {
+          "wait_ms": 300
+        },
+        {
+          "in": "03000107070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707"
+        },
+        {
+          "out": {
+            "type": "CREDIT",
+            "sid": 1,
+            "credit": 5000
+          }
+        }
+      ]
+    },
+    {
+      "name": "credit_returned_as_length_instead_of_cost_stalls_the_sender",
+      "description": "Credit is in cost units: with a credit of 256 the phone sent one 24-byte frame (cost 256); the peer returns 24 (the length): the phone holds less than 256 and sends nothing; the other 232 let the next frame go.",
+      "steps": [
+        {
+          "in": "01000115b30000000100"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "wait_ms": 200
+        },
+        {
+          "in": "04000100000018"
+        },
+        {
+          "wait_ms": 200
+        },
+        {
+          "in": "040001000000e8"
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        }
+      ]
+    },
+    {
+      "name": "late_non_data_frames_are_counted_per_stream",
+      "description": "Window 65536. Two streams are reset by the phone (adbd fails). Each may still receive 64 late frames that are not DATA, the limit is per stream, not per session: 64 CREDITs of 1 byte on stream 1 and 64 on stream 2 are accepted, a 65th on stream 1 is not (bytes are left, the count is not).",
+      "config": {
+        "window": 65536
+      },
+      "steps": [
+        {
+          "in": "01000115b30000010000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 65536
+          }
+        },
+        {
+          "in": "01000215b30000010000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 2,
+            "first": "AUTH",
+            "credit": 65536
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 40
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 40
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 2,
+          "len": 40
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 2,
+            "len": 40
+          }
+        },
+        {
+          "adbd": "fail_write"
+        },
+        {
+          "in": "03000130"
+        },
+        {
+          "out": {
+            "type": "RST",
+            "sid": 1,
+            "code": 6
+          }
+        },
+        {
+          "in": "03000230"
+        },
+        {
+          "out": {
+            "type": "RST",
+            "sid": 2,
+            "code": 6
+          }
+        },
+        {
+          "in": "04000100000001",
+          "repeat": 64
+        },
+        {
+          "in": "04000200000001",
+          "repeat": 64
+        },
+        {
+          "in": "04000100000001",
+          "expect": "protocol_error"
+        }
+      ]
+    },
+    {
+      "name": "late_credits_one_per_written_frame_are_fine_within_the_bytes",
+      "description": "A peer that returns credit once per frame (8 frames of cost 256 sent, then the phone resets) may send 8 late CREDITs of 256: the count is far below 64 and the bytes (2048) are exact; one byte more is refused.",
+      "steps": [
+        {
+          "in": "01000115b30000004000"
+        },
+        {
+          "out": {
+            "type": "OPENED",
+            "sid": 1,
+            "first": "AUTH",
+            "credit": 16384
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "say",
+          "sid": 1,
+          "len": 24
+        },
+        {
+          "out": {
+            "type": "DATA",
+            "sid": 1,
+            "len": 24
+          }
+        },
+        {
+          "adbd": "fail_write"
+        },
+        {
+          "in": "03000130"
+        },
+        {
+          "out": {
+            "type": "RST",
+            "sid": 1,
+            "code": 6
+          }
+        },
+        {
+          "in": "04000100000100",
+          "repeat": 8
+        },
+        {
+          "in": "04000100000001",
+          "expect": "protocol_error"
+        }
+      ]
     }
-  ]
+  ],
+  "enable": {
+    "about": "The answers of relay.enable (docs/PROTOCOL.md section 14, 'relay.enable'), in the order the first matching rule applies: not authenticated (handshake_required), the request's own parameters (bad_request, 'field'), not sealed (denied), already enabled on this session (busy, reason already_enabled), the phone's switch off (opt_in_required, optin relay), adbd not asking for authentication (unavailable, reason adbd_not_secure), two other relay sessions of this computer already (busy, reason relay_sessions), else ok. 'state' lists only what differs from the default (authenticated, sealed, switch on, adbd secure, no relay yet, no other relay session). 'expect' is 'ok' or the error code; 'field' (bad_request) and 'data' (the error's data) are compared when given. silence_ms and window are integers 0..2147483647 (clamped to their ranges); anything else is bad_request.",
+    "default_state": {
+      "authenticated": true,
+      "sealed": true,
+      "relay_enabled": false,
+      "switch": true,
+      "adbd_secure": true,
+      "other_relay_sessions": 0
+    },
+    "cases": [
+      {
+        "name": "a sealed session with the switch on",
+        "state": {},
+        "request": {
+          "ver": 1
+        },
+        "expect": "ok"
+      },
+      {
+        "name": "with silence and window",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "silence_ms": 20000,
+          "window": 65536
+        },
+        "expect": "ok"
+      },
+      {
+        "name": "clamped, not refused: integers 0 and 2147483647",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "silence_ms": 0,
+          "window": 2147483647
+        },
+        "expect": "ok"
+      },
+      {
+        "name": "before hello and auth",
+        "state": {
+          "authenticated": false,
+          "sealed": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "handshake_required"
+      },
+      {
+        "name": "an unsealed session",
+        "state": {
+          "sealed": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "denied"
+      },
+      {
+        "name": "an unsealed session with a bad ver: the request is checked first",
+        "state": {
+          "sealed": false
+        },
+        "request": {
+          "ver": 2
+        },
+        "expect": "bad_request",
+        "field": "ver"
+      },
+      {
+        "name": "a second relay.enable on the same session",
+        "state": {
+          "relay_enabled": true
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "busy",
+        "data": {
+          "reason": "already_enabled"
+        }
+      },
+      {
+        "name": "the switch is off",
+        "state": {
+          "switch": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "opt_in_required",
+        "data": {
+          "optin": "relay"
+        }
+      },
+      {
+        "name": "the switch is off on an unsealed session: sealed first",
+        "state": {
+          "sealed": false,
+          "switch": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "denied"
+      },
+      {
+        "name": "adbd may not ask for authentication",
+        "state": {
+          "adbd_secure": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "unavailable",
+        "data": {
+          "reason": "adbd_not_secure"
+        }
+      },
+      {
+        "name": "the switch is off and adbd is not secure: the switch first",
+        "state": {
+          "switch": false,
+          "adbd_secure": false
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "opt_in_required",
+        "data": {
+          "optin": "relay"
+        }
+      },
+      {
+        "name": "one other relay session of this computer (a reconnect)",
+        "state": {
+          "other_relay_sessions": 1
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "ok"
+      },
+      {
+        "name": "two other relay sessions of this computer",
+        "state": {
+          "other_relay_sessions": 2
+        },
+        "request": {
+          "ver": 1
+        },
+        "expect": "busy",
+        "data": {
+          "reason": "relay_sessions"
+        }
+      },
+      {
+        "name": "ver 2",
+        "state": {},
+        "request": {
+          "ver": 2
+        },
+        "expect": "bad_request",
+        "field": "ver"
+      },
+      {
+        "name": "no ver",
+        "state": {},
+        "request": {},
+        "expect": "bad_request",
+        "field": "ver"
+      },
+      {
+        "name": "silence_ms below 0",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "silence_ms": -1
+        },
+        "expect": "bad_request",
+        "field": "silence_ms"
+      },
+      {
+        "name": "silence_ms above 2147483647",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "silence_ms": 2147483648
+        },
+        "expect": "bad_request",
+        "field": "silence_ms"
+      },
+      {
+        "name": "window below 0",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "window": -1
+        },
+        "expect": "bad_request",
+        "field": "window"
+      },
+      {
+        "name": "window above 2147483647",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "window": 2147483648
+        },
+        "expect": "bad_request",
+        "field": "window"
+      },
+      {
+        "name": "window as a fraction",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "window": 65536.5
+        },
+        "expect": "bad_request",
+        "field": "window"
+      },
+      {
+        "name": "silence_ms as text",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "silence_ms": "10000"
+        },
+        "expect": "bad_request",
+        "field": "silence_ms"
+      },
+      {
+        "name": "window as a boolean",
+        "state": {},
+        "request": {
+          "ver": 1,
+          "window": true
+        },
+        "expect": "bad_request",
+        "field": "window"
+      }
+    ]
+  }
 }

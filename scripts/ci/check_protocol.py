@@ -387,6 +387,10 @@ class RelayModel:
         s.update(state="linger", late_data=s["recv_allowed"], late_credit=s["on_wire"], late_fin=1,
                  late_opened=0, late_other=0)
 
+    def _finish(self, s):
+        """Both FINs: the stream is done; only CREDIT for what was sent may still arrive."""
+        s.update(state="linger", late_data=0, late_credit=s["on_wire"], late_fin=0, late_opened=0, late_other=0)
+
     def inbound(self, frame):
         """One frame from the computer: None when accepted, else the reason the session ends."""
         t = frame["type"]
@@ -400,7 +404,7 @@ class RelayModel:
             if sum(1 for s in self.streams.values() if s["state"] == "linger") >= ENDED_STREAMS_MAX:
                 return "too many streams opened"
             self.last_sid = frame["sid"]
-            s = dict(state="open", recv_allowed=self.window, on_wire=0, fin_recv=False)
+            s = dict(state="open", recv_allowed=self.window, on_wire=0, fin_recv=False, fin_sent=False, owed=0)
             self.streams[frame["sid"]] = s
             if self.live() > MAX_STREAMS or self.mode == "refuse":
                 s["state"] = "open"
@@ -443,6 +447,8 @@ class RelayModel:
             s["recv_allowed"] -= c
             if self.mode == "fail_write":
                 self._end(s, 6, False)
+            else:
+                s["owed"] += c
             return None
         if t == "CREDIT":
             if frame["credit"] > s["on_wire"]:
@@ -453,6 +459,8 @@ class RelayModel:
             if s["fin_recv"]:
                 return "second FIN"
             s["fin_recv"] = True
+            if s["fin_sent"]:
+                self._finish(s)
             return None
         if t == "RST":
             del self.streams[frame["sid"]]
@@ -466,7 +474,17 @@ class RelayModel:
         if o["type"] == "DATA" and s is not None:
             s["on_wire"] += self.cost(o["len"])
         elif o["type"] == "CREDIT" and s is not None:
+            # (the batching rule: only what was written, at least window/4 at a time unless the peer's FIN came)
+            if o["credit"] > s["owed"]:
+                return f"the script says CREDIT {o['credit']} for stream {o['sid']}, the model owes {s['owed']}"
+            if o["credit"] < self.window // 4 and not s["fin_recv"]:
+                return f"the script says a CREDIT of {o['credit']}, below window/4 before the peer's FIN"
+            s["owed"] -= o["credit"]
             s["recv_allowed"] += o["credit"]
+        elif o["type"] == "FIN" and s is not None:
+            s["fin_sent"] = True
+            if s["fin_recv"]:
+                self._finish(s)
         elif o["type"] == "RST" and s is not None and s["state"] != "linger":
             return f"the script says RST for stream {o['sid']} but the model has not ended it"
         return None
@@ -502,7 +520,7 @@ def run_script(script):
         elif "adbd" in step:
             if step["adbd"] in ("stall", "fail_write", "refuse"):
                 m.mode = step["adbd"]
-            elif step["adbd"] != "say":
+            elif step["adbd"] not in ("say", "eof"):
                 problems.append(f"{at}: unknown adbd action {step['adbd']!r}")
         elif "wait_ms" not in step:
             problems.append(f"{at}: unknown step")
@@ -515,12 +533,90 @@ def check_scripts(doc):
             problems.append(f"relay.json script {script['name']!r}: name used twice")
         names.add(script["name"])
         run_script(script)
-    if len(names) < 15:
+    if len(names) < 28:
         problems.append("relay.json: fewer scripts than the stateful rules need")
-    for rule in ("credit_for_bytes_never_sent", "tiny_data_cost_256", "late_frames_after_a_phone_reset_are_bounded_by_bytes",
+    for rule in ("late_credit_after_both_fins", "credit_returned_in_quarters_of_the_window_small_frames",
+                 "credit_batches_count_cost_not_length", "credit_returned_as_length_instead_of_cost_stalls_the_sender",
+                 "late_non_data_frames_are_counted_per_stream", "credit_for_bytes_never_sent", "tiny_data_cost_256", "late_frames_after_a_phone_reset_are_bounded_by_bytes",
                  "stream_ids_strictly_rising", "fifth_stream_is_reset_with_policy"):
         if rule not in names:
             problems.append(f"relay.json: no script {rule}")
+
+
+def enable_decide(state, request):
+    """relay.enable, written from docs/PROTOCOL.md section 14 alone: (expect, field, data)."""
+    def integer(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+    if not state.get("authenticated", True):
+        return "handshake_required", None, None
+    if not integer(request.get("ver")) or request["ver"] != 1:
+        return "bad_request", "ver", None
+    for key in ("silence_ms", "window"):
+        if key in request and not (integer(request[key]) and 0 <= request[key] <= 2147483647):
+            return "bad_request", key, None
+    if not state.get("sealed", True):
+        return "denied", None, None
+    if state.get("relay_enabled", False):
+        return "busy", None, {"reason": "already_enabled"}
+    if not state.get("switch", True):
+        return "opt_in_required", None, {"optin": "relay"}
+    if not state.get("adbd_secure", True):
+        return "unavailable", None, {"reason": "adbd_not_secure"}
+    if state.get("other_relay_sessions", 0) >= 2:
+        return "busy", None, {"reason": "relay_sessions"}
+    return "ok", None, None
+
+
+def check_enable(doc):
+    enable = doc.get("enable")
+    if not enable:
+        problems.append("relay.json: no 'enable' cases (every answer of relay.enable)")
+        return
+    seen = set()
+    for case in enable["cases"]:
+        where = f"relay.json enable {case['name']!r}"
+        state = dict(enable["default_state"])
+        state.update(case["state"])
+        expect, field, data = enable_decide(state, case["request"])
+        if expect != case["expect"]:
+            problems.append(f"{where}: the model says {expect}, the fixture {case['expect']}")
+        if case.get("field") != field:
+            problems.append(f"{where}: field {field!r}, the fixture says {case.get('field')!r}")
+        if case.get("data") != data:
+            problems.append(f"{where}: data {data!r}, the fixture says {case.get('data')!r}")
+        seen.add((expect, (data or {}).get("reason") or (data or {}).get("optin")))
+    for want in [("ok", None), ("handshake_required", None), ("bad_request", None), ("denied", None), ("busy", "already_enabled"),
+                 ("opt_in_required", "relay"), ("unavailable", "adbd_not_secure"), ("busy", "relay_sessions")]:
+        if want not in seen:
+            problems.append(f"relay.json enable: no case for {want}")
+
+
+def check_optins():
+    """Every switch of Protocol.OPTINS is in the schema's OptIns, has its constant, its row in the app and its text."""
+    java = ROOT / "android/app/src/main/java/io/github/c0decave/axross/companion"
+    proto = (java / "protocol/Protocol.java").read_text(encoding="utf-8")
+    block = proto[proto.index("OPTINS = "):]
+    block = block[:block.index("));")]
+    names = re.findall(r'"([a-z_]+)"', re.sub(r"//[^\n]*", "", block))
+    optins = (java / "OptIns.java").read_text(encoding="utf-8")
+    main = (java / "MainActivity.java").read_text(encoding="utf-8")
+    props = SCHEMA["$defs"]["OptIns"]["properties"]
+    strings = (ROOT / "android/app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
+    for n in names:
+        const = re.search(r'static final String (\w+) = "' + n + '";', optins)
+        if not const:
+            problems.append(f"OptIns.java: no constant for the switch {n}")
+            continue
+        if f"switches.put(OptIns.{const.group(1)}," not in main:
+            problems.append(f"MainActivity.java: the switch {n} is not registered (show_optin could not mark it)")
+        if f"R.string.optin_{n}" not in main:
+            problems.append(f"MainActivity.java: no text for the switch {n}")
+        if n not in props:
+            problems.append(f"schema: OptIns has no property {n}")
+        if f'name="optin_{n}"' not in strings:
+            problems.append(f"strings.xml: no optin_{n}")
+    if "relay" not in names:
+        problems.append("Protocol.OPTINS: no relay switch (buddy maps optin \"relay\" to it)")
 
 
 def check_relay():
@@ -551,10 +647,12 @@ def check_relay():
         if not err:
             problems.append(f"relay.json {case['name']!r}: decodes, but the fixture says it is an error")
     check_scripts(doc)
+    check_enable(doc)
     lim = doc["limits"]
     if (lim["frame_max"] != 16384 or lim["max_streams"] != 4 or lim["ping_misses"] != 2
             or lim["frame_cost_min"] != FRAME_COST_MIN or lim["ended_streams_max"] != ENDED_STREAMS_MAX
-            or lim["ended_frames_max"] != ENDED_FRAMES_MAX):
+            or lim["ended_frames_max"] != ENDED_FRAMES_MAX or lim["credit_batch_divisor"] != 4
+            or lim["relay_sessions_per_computer"] != 2 or lim["ended_frames_scope"] != "per stream"):
         problems.append("relay.json: limits differ from the ones this check reads")
     text = (ROOT / "docs/PROTOCOL.md").read_text(encoding="utf-8")
     section = text[text.find("## 14."):] if "## 14." in text else ""
@@ -568,6 +666,7 @@ def check_relay():
 def main():
     check_schema()
     check_relay()
+    check_optins()
     check_frames()
     check_requests()
     check_sessions()

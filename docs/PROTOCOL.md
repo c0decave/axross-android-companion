@@ -300,14 +300,16 @@ connection, or the companion closes it (`handshake_timeout`).
 | `too_large` | a text over `max_text_chars` or more than `max_parts` parts, a frame over `max_request_json`, a part over `max_blob_out` | `max` |
 | `rate_limited` | sending would exceed the send limits | `retry_after_ms` |
 | `no_subscription` | `sub_id` is not an active SIM subscription | |
-| `busy` | too many requests in flight; a second export or restore at a time | |
+| `busy` | too many requests in flight; a second export or restore at a time; revision 6 (`relay.enable`, section 14): the session is a relay already, or the computer has two relay sessions | revision 6: `reason`: `already_enabled` or `relay_sessions` |
 | `user_denied` | the phone's user said no (restore) | |
 | `cancelled` | an export was cancelled | |
-| `opt_in_required` | revision 3: the phone's switch for this is off (only the phone's user can turn it on) | `optin`: `screen` or `control` |
+| `opt_in_required` | revision 3: the phone's switch for this is off (only the phone's user can turn it on) | `optin`: the switch's name, one of hello's `optins` (`screen`, `control`, `clipboard`, `clipboard_read`, `share`, `notifications`, `keep_awake`, `chat_copy`, and from revision 6 `relay`) |
 | `service_disabled` | revision 3: input needs the accessibility service, which is not enabled in the phone's settings | `service`: `accessibility` |
 | `consent_required` | revision 3: `screen.start` without the user's screen-capture consent (section 11) | |
 | `no_focus` | revision 3: `input.text` while no editable field has the focus | |
 | `gesture_failed` | revision 3: Android cancelled the gesture or did not do the action | |
+| `unavailable` | the phone cannot do it now (no app opens the conversation, an image Android cannot decode, a call that did not start); revision 6 (`relay.enable`): adbd may not ask for authentication | revision 6: `reason`: `adbd_not_secure` |
+| `denied` | section 13: a session that is not sealed asked for what needs one (the pairing with a pin held, `relay.enable`) | |
 | `internal` | anything else (no details that could carry personal data); also a send that could not be written to the send store (it was not sent) | |
 
 ## 6. Objects
@@ -1104,7 +1106,9 @@ in the app, each part with a switch of its own:
 
 - `screen` - "Share the screen with the computer";
 - `control` - "Let the computer tap, swipe and type";
-- `clipboard` - "Let the computer set the clipboard".
+- `clipboard` - "Let the computer set the clipboard";
+- later revisions add `clipboard_read`, `share`, `notifications`, `keep_awake` (4), `chat_copy` (5) and
+  `relay` (6, section 14: "adb relay"; global like the others).
 
 No method, intent or extra changes a switch (`show_optin`, below, only
 shows one); `hello` and `status` report
@@ -1556,16 +1560,40 @@ both sides, and `scripts/ci/check_protocol.py` decodes them with a reader of its
   `secure.begin` (sealed: **no relay on an unsealed session**) and then
   `relay.enable {ver, silence_ms, window}` (JSON, sealed) -> `{ok, ver, max_streams,
   frame_max, silence_ms, window}`.
-  - `ver` is 1 (`bad_request` otherwise). `silence_ms` (default 10000) is clamped to
-    10000..120000, `window` (default 262144) to 16384..1048576: the answer states what
-    was agreed, and both sides use it. The caller picks the window by the link:
-    about half a second of its speed (64 KiB at 1 Mbit/s).
-  - Errors: `opt_in_required` (data `{"optin": "relay"}`) when the phone's switch "adb
-    relay" is off for the paired computer; `unavailable` when the phone's adbd does not
-    require authentication (`ro.adb.secure` is 0); `bad_request` for a `ver` other than 1
-    or a field of the wrong type. `silence_ms` and `window` are never an error (they are
-    clamped). The request and the answer are in the schema (`relay.enable`) and in
-    `protocol/fixtures/requests.json`.
+  - `ver` is 1. `silence_ms` (default 10000) is clamped to 10000..120000, `window`
+    (default 262144) to 16384..1048576: the answer states what was agreed, and both sides
+    use it. The caller picks the window by the link: about half a second of its speed
+    (64 KiB at 1 Mbit/s). **`silence_ms` and `window` are integers 0..2147483647; those
+    are clamped, never an error. Anything else (below 0, above 2147483647, a fraction, a
+    string, a boolean) is `bad_request` with the parameter's name as `field`**, as is a
+    missing or other `ver`.
+  - **Every answer, in the order the first matching rule applies** (the cases are in
+    `protocol/fixtures/relay.json`, `enable`, read by both sides):
+    1. before `hello` and `auth` are done: `handshake_required` (the session is closed);
+    2. a parameter that is wrong, as above: `bad_request` (`field`);
+    3. the session is not sealed: `denied` (section 13: no relay on an unsealed session);
+    4. this session did `relay.enable` already: `busy`, `data: {"reason": "already_enabled"}`
+       (nothing changes: the first agreement stands);
+    5. the phone's switch "adb relay" is off: `opt_in_required`, `data: {"optin": "relay"}`.
+       The switch is **global**, like the other switches (hello's and `status`'s `optins`
+       list it as `relay`, `optins.changed` carries it, `ShellStartActivity`'s
+       `show_optin relay` shows it); only the phone's user turns it on. A relay session
+       still needs a sealed session, which needs the pairing of one computer;
+    6. adbd may not ask for authentication: `unavailable`, `data: {"reason":
+       "adbd_not_secure"}`. An app cannot read `ro.adb.secure` (no API, and the loopback
+       rule forbids reflection): **the only signal it has is `Build.TYPE`**, and a
+       `userdebug` or `eng` build is treated as one whose adbd may not authenticate
+       (best effort: it may refuse a userdebug phone whose adbd does authenticate, and a
+       `user` build is not proof either). **`OPENED.first == 3` (CNXN: adbd answered
+       without asking for authentication) is the truth, read from adbd itself: the
+       computer must refuse or warn loudly on it**, whatever this check said;
+    7. the computer already has two other relay sessions open (a reconnect overlaps the old
+       session's last moments, so one is expected; a third is not): `busy`, `data:
+       {"reason": "relay_sessions"}`. A connection beyond the companion's
+       `MAX_SESSIONS` is refused before any request (the socket is closed), so
+       `relay.enable` has no error for it.
+    The request and the answer are in the schema (`relay.enable`) and in
+    `protocol/fixtures/requests.json` (the parameter checks).
 - After `relay.enable` the session also accepts inner kind **0x10 RELAY**, only inside
   SEALED (kind 4). Before it, on an unsealed session, or in the clear, kind 0x10 is a
   broken stream (`protocol_error`). On a relay session no JSON method but `ping` and
@@ -1591,7 +1619,11 @@ whole payload is at most 3 + 16384 bytes.
 `sid` is 0 for PING and PONG and 1 to 65535 for the others. A stream's id is chosen by
 the computer, **strictly increasing, and never used twice in a session** (so no late frame
 of an ended stream can meet a new one); after 65535 opens the computer starts a new
-session. At most 4 streams live at once (`max_streams`). `OPEN.port` is not 0; the
+session. At most 4 streams live at once (`max_streams`); **a stream is live from its OPEN until
+this side has sent or received an RST for it, or has both sent and received FIN and written
+everything received** (the phone counts a stream it is connecting, one it is opening and
+one that is open; one it refused with `RST(policy)` was never live). The computer counts the
+same way and keeps the fifth OPEN until one has ended. `OPEN.port` is not 0; the
 `credit` of OPEN and of OPENED is **256 or more** (the least a frame costs, below) and at
 most `window`.
 
@@ -1625,9 +1657,23 @@ socket error on either leg), 7 `shutdown` (the app is stopping), 8 `protocol`, 9
   send, so it never sends beyond the credit it holds (an OPEN with credit 256 lets one
   frame of up to 256 bytes go, then it waits). The receiver puts DATA into a queue that
   the grant bounds, writes it to its socket, and gives credit back (`CREDIT`, the cost
-  of what was written) **only after the socket write has completed**, batched when at
-  least `window / 4` has accumulated. A slow adbd therefore slows the sender and
-  nothing grows. The reader of the sealed channel never waits for a socket.
+  of what was written) **only after the socket write has completed**. A slow adbd therefore
+  slows the sender and nothing grows. The reader of the sealed channel never waits for a
+  socket.
+- **Credit batching (normative, both sides).** A side returns credit for a stream in
+  `CREDIT` frames of **at least `window / 4` of cost each, where `window` is the one agreed
+  in `relay.enable`** (4096 for the smallest window, 16384): it sends a CREDIT when the
+  cost written and not yet returned has reached `window / 4`, and then returns all of it
+  in that one frame. The one exception is a single **last** CREDIT for the rest, which may
+  be smaller, sent once the peer's FIN has been received and everything received has been
+  written. A side never returns credit per written frame, never for the length instead of
+  the cost (a peer that returns 24 for a 24-byte frame that cost 256 leaks 232 of the
+  sender's credit until the stall timer ends the stream), and never in advance. The batching
+  is what keeps the number of CREDIT frames that can still be in flight when a stream is
+  reset far below the late-frame limit (below): at most `window / (window / 4) = 4` plus the
+  last one. `fixtures/relay.json` has the scripts (`credit_returned_in_quarters_of_the_window_
+  small_frames`, `credit_batches_count_cost_not_length`, `credit_returned_as_length_instead_
+  of_cost_stalls_the_sender`).
 - **Credit may only return what was sent.** A `CREDIT` is valid only up to the cost of
   the DATA frames that its receiver has **already handed to the carrier** and not yet
   had returned; more is a `protocol_error` (the credit would describe bytes that were
@@ -1664,8 +1710,13 @@ within bounds, **in bytes**: DATA up to the credit it had granted and not yet se
 (by cost: an honest peer may have a whole window of small frames in flight, and the
 window can be 1 MiB), CREDIT up to what it had sent and not had returned, one FIN, one
 OPENED, and at most 64 frames that are not DATA; for 10 s; the peer's `RST` ends it at
-once. The stream is kept the whole 10 s: a peer that opens more than 256 streams in 10 s
-(no honest one does) is a `protocol_error`. A frame for a stream that was never opened,
+once. **The limit of 64 is per stream, not per session** (two streams reset at once may each
+still receive 64); the byte limits are per stream too. After both FINs (nothing owed, no RST)
+only CREDIT may still arrive, for what was sent and not returned, under the same 64 and the
+same bytes. The stream is kept the whole 10 s: **a peer that opens more than 256 streams in
+10 s, refused OPENs included, is a `protocol_error`** (no honest one does). Every OPEN counts:
+a stream the phone answered with `RST(policy)` at once is an ended stream for this count from
+that moment. A frame for a stream that was never opened,
 or that the peer ended (its RST, or both FINs and nothing owed), or after the 10 s, is a
 `protocol_error`.
 
@@ -1687,7 +1738,7 @@ aborted and the carrier closed.
 | | |
 |---|---|
 | data per frame (`frame_max`) | 16384 |
-| streams (`max_streams`) | 4, one relay session per computer (a second during a reconnect); see below why 4 is enough |
+| streams (`max_streams`) | 4; at most 2 relay sessions per paired computer (a second during a reconnect, a third is `busy`); see below why 4 is enough |
 | least cost of a DATA frame, least OPEN/OPENED credit | 256 |
 | window | 16384 to 1048576 per stream and direction |
 | `silence_ms` | 10000 to 120000 |
@@ -1698,7 +1749,7 @@ aborted and the carrier closed.
 the 10 (a refused connect, a port that is not adb, a timeout do not), and every attempt
 that reaches the connector counts against the 40, so adb's own retries cannot lock
 themselves out: while adbd restarts (`adb tcpip`, `adb root`, an update) the adb server
-tries to connect again about once a second for as long as it keeps the transport, each try
+tries to connect again about once a second (an assumption from adb's source, **to be confirmed against it and on real phones in M0/M7**; with 10 established pipes per 10 s a loop that connects and is dropped each second has no margin) for as long as it keeps the transport, each try
 one OPEN that is refused for 1 to 30 s, well under 40 in 10 s. Policy refusals made
 before the connector (the switch, the port, the stream limit) cost nothing. The computer
 should not make it worse: on a refused OPEN it waits at least 2 s before forwarding the
@@ -1743,9 +1794,13 @@ other class touches the network.
    close. The header must be little-endian `command, arg0, arg1, data_length, data_check,
    magic` with `command` one of `CNXN`, `AUTH`, `STLS` (the ASCII words as u32), `magic`
    the complement of `command` and `data_length` at most 1 MiB; the payload is not read.
-   It must also look like what adbd says: an `AUTH` is a token request (`arg0` 1, 20
-   bytes of payload), an `STLS` has no payload, and our own `CNXN` read back (an echo) is
-   refused. Nothing else is adb: `RST(not_adb)`. The whole accept (the first connect, the
+   It must also look like what adbd says: an `AUTH` is a token request (`arg0` 1 and a
+   payload of **1 to 1024 bytes**: adbd's token is 20 bytes today, a squatter writes 20 as
+   easily, and a different size must not refuse a real adbd), an `STLS` has no payload, and
+   our own `CNXN` read back (an echo) is refused. **The exact first words of real adbd
+   versions (an authorized key may still get `AUTH` first; Wireless debugging `STLS`; a
+   build without authentication a `CNXN` with a banner) are from memory of AOSP and are to
+   be confirmed on real phones in M0/M7**; the rules above are shaped to accept them all. Nothing else is adb: `RST(not_adb)`. The whole accept (the first connect, the
    probe's reads, the second connect) has **one deadline of 5 s**, not one per step; no
    reply in time is `not_adb`, a connect that takes too long `timeout`; a refused
    connection is `RST(refused)`.
@@ -1763,7 +1818,8 @@ can reach (it is not a proxy to any local service), not who answers; a phone wit
 an app is a compromised phone. The computer lowers the risk: it prefers Wireless
 debugging's random TLS port to 5555, and after `adb tcpip` it checks over the carrier
 that the port answers (the relay's `OPENED.first` of a known adbd) before it names it to
-anyone else. The companion cannot read `service.adb.tcp.port` or compare the port with
+anyone else - **which shows that something adb-shaped answers, not who: a squatter answers
+too.** The real mitigation is Wireless debugging's TLS port. The companion cannot read `service.adb.tcp.port` or compare the port with
 the one the computer saw (no API for an app), so it does not claim to.
 
 ### Notes

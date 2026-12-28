@@ -180,6 +180,8 @@ public class RelayScriptTest {
             }
         } else if (what.equals("refuse")) {
             r.refuse = true;
+        } else if (what.equals("eof")) {
+            r.bySid.get(((Long) step.get("sid")).intValue()).eof();
         } else if (what.equals("say")) {
             MemPipe p = r.bySid.get(((Long) step.get("sid")).intValue());
             int len = ((Long) step.get("len")).intValue();
@@ -197,7 +199,7 @@ public class RelayScriptTest {
     @Test
     public void everyScriptOfTheFixtureRunsAsTheFixtureSays() throws Exception {
         List<Object> scripts = (List<Object>) RelayFrameTest.fixture().get("scripts");
-        assertTrue("scripts: " + scripts.size(), scripts.size() >= 15);
+        assertTrue("scripts: " + scripts.size(), scripts.size() >= 28);
         for (Object o : scripts) {
             play((Map<String, Object>) o);
         }

@@ -50,4 +50,73 @@ public class RelayEnableTest {
         assertEquals(65536L, r.get("window"));
         assertTrue(Json.write(r).contains("\"frame_max\":16384"));
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void everyCaseOfTheFixtureAnswersAsTheFixtureSays() throws Exception {
+        Map<String, Object> enable = (Map<String, Object>) RelayFrameTest.fixture().get("enable");
+        java.util.List<Object> cases = (java.util.List<Object>) enable.get("cases");
+        assertTrue("cases: " + cases.size(), cases.size() >= 20);
+        java.util.Set<String> codes = new java.util.TreeSet<>();
+        for (Object o : cases) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            String name = (String) c.get("name");
+            RelayEnable.State st = new RelayEnable.State();
+            Map<String, Object> state = (Map<String, Object>) c.get("state");
+            if (state.containsKey("authenticated")) {
+                st.authenticated = (Boolean) state.get("authenticated");
+            }
+            if (state.containsKey("sealed")) {
+                st.sealed = (Boolean) state.get("sealed");
+            }
+            if (state.containsKey("relay_enabled")) {
+                st.relayEnabled = (Boolean) state.get("relay_enabled");
+            }
+            if (state.containsKey("switch")) {
+                st.switchOn = (Boolean) state.get("switch");
+            }
+            if (state.containsKey("adbd_secure")) {
+                st.adbdSecure = (Boolean) state.get("adbd_secure");
+            }
+            if (state.containsKey("other_relay_sessions")) {
+                st.otherRelaySessions = ((Long) state.get("other_relay_sessions")).intValue();
+            }
+            Params params = new Params((Map<String, Object>) c.get("request"));
+            String expect = (String) c.get("expect");
+            try {
+                RelayEnable.check(params, st);
+                assertEquals(name, "ok", expect);
+            } catch (RequestException e) {
+                assertEquals(name, expect, e.code);
+                if (c.containsKey("field")) {
+                    assertEquals(name, c.get("field"), e.data.get("field"));
+                }
+                if (c.containsKey("data")) {
+                    Map<String, Object> want = (Map<String, Object>) c.get("data");
+                    for (Map.Entry<String, Object> kv : want.entrySet()) {
+                        assertEquals(name, kv.getValue(), e.data.get(kv.getKey()));
+                    }
+                }
+                codes.add(e.code);
+            }
+        }
+        // (every error the document names is in the fixture)
+        assertEquals(java.util.Arrays.asList("bad_request", "busy", "denied", "handshake_required", "opt_in_required", "unavailable"),
+                new java.util.ArrayList<>(codes));
+    }
+
+    @Test
+    public void adbdIsTakenForSecureOnlyOnAUserBuild() {
+        assertTrue(RelayEnable.adbdLooksSecure("user"));
+        assertTrue(!RelayEnable.adbdLooksSecure("userdebug"));
+        assertTrue(!RelayEnable.adbdLooksSecure("eng"));
+    }
+
+    @Test
+    public void theRelaySwitchIsAnOptInThatShowOptInKnows() {
+        // (buddy maps opt_in_required / optin "relay" to the phone's switch: hello's optins list it, show_optin shows it)
+        assertTrue(io.github.c0decave.axross.companion.protocol.Protocol.OPTINS.contains("relay"));
+        assertEquals("relay", io.github.c0decave.axross.companion.protocol.ShowOptIn.parse("relay"));
+        assertEquals(null, io.github.c0decave.axross.companion.protocol.ShowOptIn.parse("Relay"));
+    }
 }
