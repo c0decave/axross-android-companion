@@ -25,6 +25,14 @@ public final class Frame {
      * payload is AES-256-GCM of the inner frame's kind and payload.
      */
     public static final int KIND_SEALED = Secure.KIND_SEALED;
+    /**
+     * RELAY (revision 6, docs/PROTOCOL.md section 14): one frame of the sealed adb relay. It exists only
+     * inside SEALED, on a session that did {@code relay.enable}; in the clear, or before, it is a broken
+     * stream. The payload is the relay frame ({@code type u8 | sid u16 | body}).
+     */
+    public static final int KIND_RELAY = 0x10;
+    /** The longest relay frame's payload: its 3-byte header and 16 KiB of data. */
+    public static final int RELAY_MAX = 3 + 16 * 1024;
     /** A MEDIA payload's header: stream u32, type u8, flags u8, pts_us u64. */
     public static final int MEDIA_HEADER = 4 + 1 + 1 + 8;
 
@@ -156,6 +164,10 @@ public final class Frame {
             if (payload.length < BLOB_HEADER) {
                 throw new ProtocolException("blob chunk shorter than its header");
             }
+        } else if (innerKind == KIND_RELAY) {
+            if (payload.length < 3 || payload.length > RELAY_MAX) {
+                throw new ProtocolException("relay frame length out of range");
+            }
         } else {
             throw new ProtocolException("unknown frame kind " + innerKind);
         }
@@ -181,6 +193,18 @@ public final class Frame {
         writeU32(out, 0, utf8.length + 1L);
         out[4] = KIND_JSON;
         System.arraycopy(utf8, 0, out, 5, utf8.length);
+        return out;
+    }
+
+    /** One relay frame (kind 0x10) around a relay frame's payload, as bytes (the session seals it). */
+    public static byte[] relay(byte[] relayFrame) {
+        if (relayFrame.length < 3 || relayFrame.length > RELAY_MAX) {
+            throw new IllegalArgumentException("relay frame length");
+        }
+        byte[] out = new byte[5 + relayFrame.length];
+        writeU32(out, 0, relayFrame.length + 1L);
+        out[4] = KIND_RELAY;
+        System.arraycopy(relayFrame, 0, out, 5, relayFrame.length);
         return out;
     }
 

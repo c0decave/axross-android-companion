@@ -346,6 +346,11 @@ public final class Session {
             InputStream in = transport.input();
             Frame frame;
             while (!closed && (frame = readFrame(in)) != null) {
+                if (frame.kind == Frame.KIND_RELAY) {
+                    // (M2 hands it to the relay of a session that did relay.enable; until then
+                    // and on any other session it is a broken stream, docs/PROTOCOL.md section 14)
+                    throw new ProtocolException("relay frame without relay.enable");
+                }
                 if (frame.kind == Frame.KIND_BLOB) {
                     blobs.add(frame);
                 } else if (frame.skipped()) {
