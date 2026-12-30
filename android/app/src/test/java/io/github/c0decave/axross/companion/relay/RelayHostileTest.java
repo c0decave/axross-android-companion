@@ -136,7 +136,13 @@ public class RelayHostileTest {
         Link.await("sent", new Callable<Boolean>() {
             @Override
             public Boolean call() {
-                return far.consumed() == 1000;
+                // (read is not yet sent: a CREDIT counts from the frame's way to the carrier)
+                for (byte[] f : new java.util.ArrayList<>(sent)) {
+                    if (f[0] == RelayFrame.DATA) {
+                        return far.consumed() == 1000;
+                    }
+                }
+                return false;
             }
         });
         phone.onFrame(RelayFrame.credit(1, 1000));

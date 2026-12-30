@@ -16,6 +16,13 @@ public interface Pipe {
     /** 0: no timeout. A read that waits longer throws an IOException. */
     void setReadTimeout(int ms) throws IOException;
 
+    /**
+     * Holds the kernel's buffers of this connection to about {@code bytes} in each direction, so
+     * that what waits between adbd and the relay stays near the credit window and does not grow by
+     * itself to megabytes (section 14, "Bounds").
+     */
+    void limitBuffers(int bytes) throws IOException;
+
     /** An orderly close. */
     void close();
 

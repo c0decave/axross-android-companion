@@ -259,6 +259,16 @@ public class RelayFlowTest {
     }
 
     @Test
+    public void theAdbdSocketsBuffersAreHeldToTheWindow() throws Exception {
+        try (Link link = new Link(RelayConfig.defaults())) {
+            int sid = link.computer.open(5555, new MemPipe());
+            MemPipe adbd = link.pipes.pipe(0);
+            Link.await("open", () -> link.computerLog.has("opened " + sid + " 5555"));
+            assertEquals(RelayLimits.WINDOW_DEFAULT, adbd.bufferLimit());
+        }
+    }
+
+    @Test
     public void aResetFromTheComputerSideReachesAdbd() throws Exception {
         final Link l = link(WINDOW);
         MemPipe[] a = open(l, 0);
@@ -383,7 +393,8 @@ public class RelayFlowTest {
         Link.await("timeout", new Callable<Boolean>() {
             @Override
             public Boolean call() {
-                return l.computerLog.has("closed 1 2");
+                // (either side's timer may be the first: then the other hears it from its peer)
+                return l.computerLog.has("closed 1 2") || l.computerLog.has("closed 1 2 peer");
             }
         });
         Link.await("peer", new Callable<Boolean>() {

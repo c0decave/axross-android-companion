@@ -35,6 +35,8 @@ public final class RelayLimits {
     public static long cost(int len) {
         return Math.max(len, FRAME_COST_MIN);
     }
+    /** The least a loopback socket's buffer is held to (a segment of the loopback is up to 64 KiB). */
+    public static final int SOCKET_BUFFER_MIN = 64 * 1024;
     /** Lowest port the relay connects to (adbd's, never a system port). */
     public static final int PORT_MIN = 1024;
     /** Longest text of an RST, in UTF-8 bytes. */

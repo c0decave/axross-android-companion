@@ -89,6 +89,13 @@ public final class LoopbackConnector implements Connector {
         }
 
         @Override
+        public void limitBuffers(int bytes) throws IOException {
+            int n = Math.max(bytes, RelayLimits.SOCKET_BUFFER_MIN);
+            socket.setReceiveBufferSize(n);
+            socket.setSendBufferSize(n);
+        }
+
+        @Override
         public void close() {
             try {
                 socket.close();

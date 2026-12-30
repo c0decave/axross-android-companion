@@ -14,6 +14,9 @@ Fix round 3 (review of milestone 4):
   beside it sees a plain end of file, so no `FIN` is passed on while a write runs. Section
   14 says so ("a reset is always RST"), with the script
   `a_reset_taken_by_a_write_is_rst_not_fin` in `relay.json`.
+- The buffers of the socket to adbd are held to about the window, so that the bytes waiting
+  outside the credit cannot grow to megabytes (`Pipe.limitBuffers`; section 14, "Bounds").
+- Two tests that lost a race on a loaded machine wait for what they assert.
 
 Fix round 2 (review of milestone 2):
 

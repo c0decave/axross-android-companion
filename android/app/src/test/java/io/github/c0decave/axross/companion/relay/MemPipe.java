@@ -184,6 +184,17 @@ class MemPipe implements Pipe {
         timeoutMs = ms;
     }
 
+    private int bufferLimit;
+
+    synchronized int bufferLimit() {
+        return bufferLimit;
+    }
+
+    @Override
+    public synchronized void limitBuffers(int bytes) {
+        bufferLimit = bytes;
+    }
+
     @Override
     public synchronized void close() {
         closed = true;

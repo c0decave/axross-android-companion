@@ -1723,7 +1723,10 @@ socket error on either leg), 7 `shutdown` (the app is stopping), 8 `protocol`, 9
   itself (a queue past that bound, which the credit rules make unreachable, is a
   `protocol_error` too). Because a frame costs at least 256, the memory behind a window
   of 1 MiB is at most about 1.2 MiB (4096 small frames and their objects), not 30 times
-  that. Control frames (PING, PONG, CREDIT, FIN, RST, OPEN, OPENED) are sent before DATA, and a
+  that. **The kernel's buffers of the sockets at both ends are outside the credit** and would grow
+  to megabytes on a busy loopback connection: each side holds the send and receive buffers of
+  its adbd or adb-server socket to about the agreed window (at least 64 KiB, the size of one
+  loopback segment). Control frames (PING, PONG, CREDIT, FIN, RST, OPEN, OPENED) are sent before DATA, and a
   frame in flight is never preempted: a PING waits for at most one 16 KiB frame.
   Every control item is a flag or a counter per stream (credit is coalesced), never a
   queue that grows.

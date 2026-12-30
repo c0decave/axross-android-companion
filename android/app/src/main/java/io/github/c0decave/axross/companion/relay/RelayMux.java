@@ -518,6 +518,7 @@ public final class RelayMux {
             s.first = a.first;
             try {
                 a.pipe.setReadTimeout(0);
+                a.pipe.limitBuffers(config.window);
             } catch (IOException e) {
                 resetLocked(s, Rst.RESET, "connection lost");
                 return;
