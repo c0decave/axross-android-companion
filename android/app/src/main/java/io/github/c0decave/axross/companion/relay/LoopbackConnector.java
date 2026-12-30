@@ -90,9 +90,10 @@ public final class LoopbackConnector implements Connector {
 
         @Override
         public void limitBuffers(int bytes) throws IOException {
-            int n = Math.max(bytes, RelayLimits.SOCKET_BUFFER_MIN);
-            socket.setReceiveBufferSize(n);
-            socket.setSendBufferSize(n);
+            // (what is on its way to the computer already waits in the window: more in front of it
+            // only delays what comes after, adb's OKAY or a helper's answer)
+            socket.setReceiveBufferSize(RelayLimits.SOCKET_BUFFER_MIN);
+            socket.setSendBufferSize(Math.max(bytes, RelayLimits.SOCKET_BUFFER_MIN));
         }
 
         @Override
