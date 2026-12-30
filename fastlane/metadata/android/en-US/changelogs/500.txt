@@ -1,0 +1,5 @@
+* Pair with your computer (compare a number): an encrypted channel, also over unencrypted connections. A paired phone answers only that channel until you forget the computer.
+* adb relay: off until you turn it on.
+* New INTERNET permission, only to reach this phone itself (127.0.0.1). No server, no open port.
+* Not yet tried on a real phone.
+* Android 14+: the service is no longer stopped after six hours.

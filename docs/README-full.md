@@ -24,7 +24,7 @@ essentials; the linked topic file has the details.
 
 | | |
 |---|---|
-| Version | 0.4.1, protocol 2, revision 5 |
+| Version | 0.5.0, protocol 2, revision 5, plus the capabilities `auth.key` and `relay` |
 | Tested | JVM unit tests; emulators Android 14 (required) and 8.0; not yet a real phone ([What is verified](#what-is-verified)) |
 | Code | Java only, no library in the APK |
 | Android | minSdk 26 (Android 8.0), targetSdk 36 |

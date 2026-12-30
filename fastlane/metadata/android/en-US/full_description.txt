@@ -8,6 +8,7 @@ What it gives the computer:
 * New messages at once, even when another app is the default SMS app.
 * Backup and restore: a streamed export of everything; SMS restore only after you agree on the phone.
 * Screen, input and clipboard for the computer: each behind its own switch, off by default.
+* Pairing (optional): compare a number on phone and computer; then both talk through their own encrypted channel, and the phone answers only that computer until you forget it.
 * adb relay (optional, off by default): the computer's adb over a secure channel to the phone's own debugging service, with a notification and Stop while it runs.
 * Messenger help: mirrored notifications, quick reply (opt-in).
 

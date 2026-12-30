@@ -1,6 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-30
+
+New in this version:
+
+- **Pairing with your computer.** Phone and computer show the same number; say yes on both. After that the app and
+  the computer talk through their own encrypted channel, also over a connection that is not encrypted (Bluetooth
+  tethering, a hotspot, `adb tcpip`).
+- **A paired phone answers only that channel.** A program that cannot do it (axross, or axross-android-buddy 0.4.x
+  and older) is refused on this phone until you tap "Forget the paired computer" in the app. Without pairing,
+  everything works as with 0.4.1.
+- **adb relay** (new switch, off until you turn it on): the paired computer can use adb through that encrypted
+  channel, with a notification and a Stop button while it runs.
+- **The INTERNET permission is new.** It is used only so the relay can connect to this phone itself (127.0.0.1).
+  The app talks to no server and opens no network port; the build checks look for that. Android needs this
+  permission even for a connection that never leaves the phone.
+- `adb tcpip` itself (port 5555) stays open and unencrypted until the phone restarts. Neither pairing nor the relay
+  changes that.
+- **Not yet tried on a real phone.** Pairing and the relay were tested with unit tests and test programs only.
+- Android 14 and newer: the connection service is no longer ended after six hours a day.
+- "Turn off" in the notice "The computer read the clipboard" now works.
+- Pairing and the relay need a computer program that has them: axross-android-buddy 0.5.0 or newer.
+
+### Details for developers
 
 **The sealed adb relay, on the phone** (milestones 1 and 2: the protocol and the
 Android glue; the computer's side is in axross-android-buddy and axross). Off until

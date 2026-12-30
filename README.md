@@ -5,8 +5,9 @@ and axross-android-buddy install on a phone over ADB. It does what Android does
 not let a computer do over ADB alone: **read** SMS, MMS and contacts reliably,
 **send** SMS, and report new messages as they arrive.
 
-**Status: 0.4.1** (protocol 2, revision 5). Tested on the JVM and in emulators
-(Android 14 and 8.0); not yet run on a real phone.
+**Status: 0.5.0** (protocol 2, revision 5). Tested on the JVM and in emulators
+(Android 14 and 8.0); not yet run on a real phone - pairing and the adb relay
+included.
 
 ## Why axross-android-companion
 
@@ -15,6 +16,7 @@ not let a computer do over ADB alone: **read** SMS, MMS and contacts reliably,
 - **Never sent twice**: every send is stored before it goes out, also across restarts.
 - **New messages at once**: `message.received` events, even when another app is the default SMS app.
 - **Network: loopback only.** The app talks to no server and opens no listening network port (its only listener is the abstract local socket for ADB). It asks for one network permission, INTERNET, for the sealed adb relay: when the paired computer asks and **you have turned the switch "adb relay" on** (off by default), the app makes one TCP connect to the phone's own 127.0.0.1 and carries the computer's adb traffic through the secure channel between the computer and the app. CI checks the sources and the built APK for that (a check against accidents, not a proof). Nothing else leaves the phone but through ADB. **adb's own network port stays plaintext and open while `adb tcpip` is on** (port 5555, until the phone reboots, on every interface): the app cannot close it, and the relay does not either. Wireless debugging's port is TLS; USB needs no port. The relay lets the paired computer do everything adb can; install the app over the cable or on the phone itself, never over an adb link you do not trust.
+- **Pairing (optional)**: compare a number on phone and computer; then an encrypted channel, and the phone answers only that computer until you forget it.
 - **Only ADB can talk to it**: an abstract socket for uid 2000/0 and a token handshake on both ends.
 - **Screen, input and clipboard for the computer**: each behind its own switch, off by default.
 - **Messenger help**: mirrored notifications, quick reply, typing that stays in its chat (opt-in).
