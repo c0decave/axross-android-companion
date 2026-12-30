@@ -17,7 +17,8 @@ public interface Pipe {
     void setReadTimeout(int ms) throws IOException;
 
     /**
-     * Holds the kernel's buffers of this connection to about {@code bytes} in each direction, so
+     * Holds the kernel's send buffer of this connection to about {@code bytes} (the receive buffer
+     * was held small before the connect), so
      * that what waits between adbd and the relay stays near the credit window and does not grow by
      * itself to megabytes (section 14, "Bounds").
      */

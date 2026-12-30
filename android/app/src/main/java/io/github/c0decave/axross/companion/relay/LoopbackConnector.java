@@ -42,6 +42,10 @@ public final class LoopbackConnector implements Connector {
         }
         Socket s = new Socket();
         try {
+            // (before the handshake: what is on its way to the computer already waits in the
+            // window, and more in front of it only delays what comes after, adb's OKAY or a
+            // helper's answer)
+            s.setReceiveBufferSize(RelayLimits.SOCKET_BUFFER_MIN);
             s.connect(new InetSocketAddress(loopback, port), timeoutMs);
             s.setTcpNoDelay(true);
             s.setKeepAlive(true);
@@ -90,9 +94,8 @@ public final class LoopbackConnector implements Connector {
 
         @Override
         public void limitBuffers(int bytes) throws IOException {
-            // (what is on its way to the computer already waits in the window: more in front of it
-            // only delays what comes after, adb's OKAY or a helper's answer)
-            socket.setReceiveBufferSize(RelayLimits.SOCKET_BUFFER_MIN);
+            // (only the send side: a receive buffer made smaller on an established connection
+            // takes back window the other end was told of, and it can stall; see connect)
             socket.setSendBufferSize(Math.max(bytes, RelayLimits.SOCKET_BUFFER_MIN));
         }
 
