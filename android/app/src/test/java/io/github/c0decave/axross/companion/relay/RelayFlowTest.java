@@ -239,6 +239,25 @@ public class RelayFlowTest {
         assertEquals(3, l.computer.open(5555, new MemPipe()));
     }
 
+    /** Section 14, "Closing": a reset whose error the writer took reads as an end; it is still an RST. */
+    @Test
+    public void aResetTakenByAWriteIsAnRstNotAFin() throws Exception {
+        try (Link link = new Link(RelayConfig.defaults())) {
+            MemPipe local = new MemPipe();
+            int sid = link.computer.open(5555, local);
+            MemPipe adbd = link.pipes.pipe(0);
+            Link.await("open", () -> link.computerLog.has("opened " + sid + " 5555"));
+            adbd.resetInWrite();
+            local.feed(new byte[100]);
+            Link.await("an end of the stream", () -> local.aborted() || local.outputShut());
+            assertTrue("the computer saw a clean end", local.aborted() && !local.outputShut());
+            for (RelayFrame f : new java.util.ArrayList<>(link.toComputer)) {
+                assertFalse("a FIN for a reset", f.type == RelayFrame.FIN);
+            }
+            assertTrue(link.computerLog.has("closed " + sid + " " + Rst.RESET + " peer"));
+        }
+    }
+
     @Test
     public void aResetFromTheComputerSideReachesAdbd() throws Exception {
         final Link l = link(WINDOW);

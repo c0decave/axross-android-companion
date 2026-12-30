@@ -15,6 +15,8 @@ class MemPipe implements Pipe {
     private boolean outShut;
     private long allowance = Long.MAX_VALUE;
     private IOException writeFail;
+    private boolean resetInWrite;
+    private boolean eofRead;
     private final ByteArrayOutputStream written = new ByteArrayOutputStream();
     private long consumed;
     private int timeoutMs;
@@ -48,6 +50,15 @@ class MemPipe implements Pipe {
     synchronized void failWrites(IOException e) {
         writeFail = e;
         notifyAll();
+    }
+
+    /**
+     * The other end resets while the relay writes: the OS reports a reset once, so the next write is
+     * told the error and the read running beside it gets a plain end of file. The write reports it
+     * only after that end was read (and had time to be acted on).
+     */
+    synchronized void resetInWrite() {
+        resetInWrite = true;
     }
 
     synchronized byte[] written() {
@@ -96,6 +107,8 @@ class MemPipe implements Pipe {
                 return n;
             }
             if (eof) {
+                eofRead = true;
+                notifyAll();
                 return -1;
             }
             try {
@@ -123,6 +136,23 @@ class MemPipe implements Pipe {
             }
             if (writeFail != null) {
                 throw writeFail;
+            }
+            if (resetInWrite) {
+                eof = true;
+                notifyAll();
+                try {
+                    long end = System.nanoTime() + 10_000_000_000L;
+                    while (!eofRead && !aborted && System.nanoTime() < end) {
+                        wait(10);
+                    }
+                    long grace = System.nanoTime() + 300_000_000L;
+                    while (!aborted && System.nanoTime() < grace) {
+                        wait(10);
+                    }
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted");
+                }
+                throw new IOException("Connection reset");
             }
             long n = Math.min(len - done, allowance);
             if (n > 0) {

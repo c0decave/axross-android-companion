@@ -652,6 +652,12 @@ public final class RelayMux {
                 int n = s.pipe.read(buf, have, max);
                 if (n < 0) {
                     synchronized (lock) {
+                        // (section 14, "Closing": the OS reports a reset once. A write running now
+                        // may have been told, leaving this read a plain end: no FIN until it ends.
+                        // Its failure resets the stream; the stall rule bounds the wait.)
+                        while (!closed && s.state == State.OPEN && s.writeSince != 0) {
+                            lock.wait(20);
+                        }
                         if (s.state == State.OPEN) {
                             if (verify && have > 0) {
                                 resetLocked(s, Rst.NOT_ADB, "the reply is not adb");

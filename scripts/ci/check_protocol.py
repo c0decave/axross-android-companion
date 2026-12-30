@@ -373,7 +373,7 @@ class RelayModel:
         self.window = window
         self.streams = {}
         self.last_sid = 0
-        self.mode = "ok"      # adbd: ok, stall, fail_write, refuse
+        self.mode = "ok"      # adbd: ok, stall, fail_write, reset_in_write, refuse
         self.ended = False
 
     def cost(self, n):
@@ -445,7 +445,7 @@ class RelayModel:
             if c > s["recv_allowed"]:
                 return "DATA beyond the credit given"
             s["recv_allowed"] -= c
-            if self.mode == "fail_write":
+            if self.mode in ("fail_write", "reset_in_write"):
                 self._end(s, 6, False)
             else:
                 s["owed"] += c
@@ -518,7 +518,7 @@ def run_script(script):
             if why:
                 problems.append(f"{at}: {why}")
         elif "adbd" in step:
-            if step["adbd"] in ("stall", "fail_write", "refuse"):
+            if step["adbd"] in ("stall", "fail_write", "reset_in_write", "refuse"):
                 m.mode = step["adbd"]
             elif step["adbd"] not in ("say", "eof"):
                 problems.append(f"{at}: unknown adbd action {step['adbd']!r}")
@@ -533,12 +533,12 @@ def check_scripts(doc):
             problems.append(f"relay.json script {script['name']!r}: name used twice")
         names.add(script["name"])
         run_script(script)
-    if len(names) < 28:
+    if len(names) < 29:
         problems.append("relay.json: fewer scripts than the stateful rules need")
     for rule in ("late_credit_after_both_fins", "credit_returned_in_quarters_of_the_window_small_frames",
                  "credit_batches_count_cost_not_length", "credit_returned_as_length_instead_of_cost_stalls_the_sender",
                  "late_non_data_frames_are_counted_per_stream", "credit_for_bytes_never_sent", "tiny_data_cost_256", "late_frames_after_a_phone_reset_are_bounded_by_bytes",
-                 "stream_ids_strictly_rising", "fifth_stream_is_reset_with_policy"):
+                 "stream_ids_strictly_rising", "a_reset_taken_by_a_write_is_rst_not_fin", "fifth_stream_is_reset_with_policy"):
         if rule not in names:
             problems.append(f"relay.json: no script {rule}")
 

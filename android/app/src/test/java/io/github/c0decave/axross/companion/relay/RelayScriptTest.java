@@ -29,6 +29,7 @@ public class RelayScriptTest {
         final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newCachedThreadPool();
         volatile boolean stall;
         volatile boolean failWrite;
+        volatile boolean resetInWrite;
         volatile boolean refuse;
         volatile boolean sinkClosed;
         int outIndex;
@@ -57,6 +58,9 @@ public class RelayScriptTest {
             }
             if (failWrite) {
                 p.failWrites(new IOException("adbd gone"));
+            }
+            if (resetInWrite) {
+                p.resetInWrite();
             }
             made.add(p);
             return new Accepted(p, RelayFrame.FIRST_AUTH, false);
@@ -178,6 +182,13 @@ public class RelayScriptTest {
                     p.failWrites(new IOException("adbd gone"));
                 }
             }
+        } else if (what.equals("reset_in_write")) {
+            r.resetInWrite = true;
+            synchronized (r.made) {
+                for (MemPipe p : r.made) {
+                    p.resetInWrite();
+                }
+            }
         } else if (what.equals("refuse")) {
             r.refuse = true;
         } else if (what.equals("eof")) {
@@ -199,7 +210,7 @@ public class RelayScriptTest {
     @Test
     public void everyScriptOfTheFixtureRunsAsTheFixtureSays() throws Exception {
         List<Object> scripts = (List<Object>) RelayFrameTest.fixture().get("scripts");
-        assertTrue("scripts: " + scripts.size(), scripts.size() >= 28);
+        assertTrue("scripts: " + scripts.size(), scripts.size() >= 29);
         for (Object o : scripts) {
             play((Map<String, Object>) o);
         }

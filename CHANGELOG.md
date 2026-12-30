@@ -8,6 +8,13 @@ the phone's user turns the switch "adb relay" on.
 
 Milestone 2, the Android glue:
 
+Fix round 3 (review of milestone 4):
+
+- A reset of adbd that a write was told about no longer goes out as a clean end: the read
+  beside it sees a plain end of file, so no `FIN` is passed on while a write runs. Section
+  14 says so ("a reset is always RST"), with the script
+  `a_reset_taken_by_a_write_is_rst_not_fin` in `relay.json`.
+
 Fix round 2 (review of milestone 2):
 
 - A session that closes between the pin check and the relay's registration no longer

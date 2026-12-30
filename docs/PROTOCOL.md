@@ -1737,12 +1737,22 @@ socket error on either leg), 7 `shutdown` (the app is stopping), 8 `protocol`, 9
 |---|---|
 | the adb server (or adbd) ends its side cleanly (read EOF) | send `FIN`; keep reading the peer until its `FIN` |
 | `FIN` received | after the data before it was written, shut down the socket's output; if FIN was also sent, the stream is done |
-| a socket error or reset on either leg | `RST(reset)`, drop the queues, abort the socket (the other end sees a reset) |
+| a socket error or reset on either leg | `RST(reset)`, drop the queues, abort the socket (the other end sees a reset), **whichever operation is told of it** (below) |
 | the carrier or the session ends without a FIN or RST for a stream | every socket is **aborted**, never closed cleanly: a clean end exists only as a sealed `FIN` |
 | half-closed for 10 s with no data in either direction | `RST(timeout)` |
 | data waits for credit longer than `max(30 s, 3 * silence_ms)` while PONGs still arrive, or a socket write takes that long | `RST(timeout)` |
 | OPEN without OPENED (or RST) in 10 s | `RST(timeout)` |
 | the app stops, the user taps Stop | `RST(shutdown)` on every stream (its text says why, see "Why the phone ended the relay"), then the session closes |
+
+**A reset is always `RST(reset)`, never `FIN`, whichever side of the implementation sees
+it first.** An OS reports a socket's error **once**, to the call that asks first: when a
+write (or a shutdown) takes the reset, a read running beside it returns a plain end of
+file, and may return it before the write has even reported its error. A side therefore
+**must not pass on an end of file as `FIN` until it knows that no other call took the
+socket's error**: it lets a write that is running finish first (bounded by the stall
+rule), or asks the socket whether the connection is gone. If the write failed, the stream
+ends with `RST(reset)` and no `FIN` was sent. Script:
+`a_reset_taken_by_a_write_is_rst_not_fin`.
 
 After a side sends `RST`, frames of that stream that were already in flight are tolerated,
 within bounds, **in bytes**: DATA up to the credit it had granted and not yet seen used
