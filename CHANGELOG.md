@@ -10,7 +10,7 @@
 For developers: capability `clipboard.image` (`clipboard.set_image`, `clipboard.get`'s `max_image`,
 `clipboard.set`'s `sensitive`), docs/PROTOCOL.md section 12, docs/ADB-CLIPBOARD.md.
 
-## 0.5.0 - 2026-12-30
+## 0.5.0 - 2026-12-31
 
 New in this version:
 
