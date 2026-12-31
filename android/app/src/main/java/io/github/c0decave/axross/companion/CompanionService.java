@@ -119,6 +119,9 @@ public final class CompanionService extends Service {
         relay = new RelayGlue(this);
         backend = new Backend(this);
         running = this;
+        // (a picture the computer put on the clipboard is not kept past the
+        // run that set it)
+        ClipImageProvider.forget(this);
         backend.start();
     }
 

@@ -367,7 +367,10 @@ sensitive only when the computer names that one clip, and never opens a
 clip's address into messages, contacts, call log or the companion's private
 providers ([ADB-CLIPBOARD.md](ADB-CLIPBOARD.md)). The companion's own
 addition is one content provider, not exported, that serves the picture the
-computer put on the clipboard.
+computer put on the clipboard. That picture stays in the app's cache until
+the computer sets another clip or clears it, the clipboard switch is turned
+off, or the app's service starts again - also if the phone's user has
+copied something else meanwhile.
 
 ## axross-adb-display (the screen off while mirrored)
 
