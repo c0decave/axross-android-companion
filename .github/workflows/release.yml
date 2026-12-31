@@ -1,10 +1,10 @@
 # A release: on a tag vX.Y.Z the release APK is built, signed with the key
 # from the repository's secrets, its signature verified (against the
 # expected certificate, when the variable names one); the jars of the
-# three ADB helpers - axross-adb-audio, axross-adb-mirror and
-# axross-adb-display - are each built twice from clean and must come out the
-# same bytes (scripts/ci/build_helper.sh); the SHA-256 sums of all four
-# files are written and
+# four ADB helpers - axross-adb-audio, axross-adb-mirror,
+# axross-adb-display and axross-adb-clipboard - are each built twice from
+# clean and must come out the same bytes (scripts/ci/build_helper.sh); the
+# SHA-256 sums of all five files are written and
 # their provenance attested, and a GitHub release made as a draft with the
 # CHANGELOG's notes for that version. Nothing is built
 # before the checks, the tests and the emulator's smoke test (ci.yml) pass.
@@ -122,7 +122,8 @@ jobs:
           path: release/*.apk
           if-no-files-found: error
 
-  # The ADB helpers (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md): no
+  # The ADB helpers (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md,
+  # ADB-CLIPBOARD.md): no
   # secret, no environment, no signature - each jar's SHA-256 in
   # SHA256SUMS is what axross-android-buddy pins. One script for all
   # (scripts/ci/build_helper.sh): the helper's tests, its jar built twice
@@ -134,7 +135,7 @@ jobs:
       # the others)
       fail-fast: false
       matrix:
-        name: [audio, mirror, display]
+        name: [audio, mirror, display, clipboard]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -184,7 +185,8 @@ jobs:
           expected="axross-android-companion-$VERSION.apk
           axross-adb-audio-$VERSION.jar
           axross-adb-mirror-$VERSION.jar
-          axross-adb-display-$VERSION.jar"
+          axross-adb-display-$VERSION.jar
+          axross-adb-clipboard-$VERSION.jar"
           for f in $expected; do test -f "release/$f" || { echo "::error::release/$f is missing"; exit 1; }; done
           found=$(cd release && ls -1 | sort)
           want=$(printf '%s\n' $expected | sort)

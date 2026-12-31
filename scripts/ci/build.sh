@@ -5,7 +5,8 @@
 #   bash scripts/ci/build.sh
 #
 # - the JVM unit tests (the app's and the ADB helpers': axross-adb-audio,
-#   axross-adb-mirror, axross-adb-display) and the debug APK;
+#   axross-adb-mirror, axross-adb-display, axross-adb-clipboard) and the
+#   debug APK;
 # - the release APK, unsigned, built twice from clean and compared (it
 #   carries the helpers' code: docs/HELPERS-IN-APK.md);
 # - each helper's jar, built twice from clean and compared
@@ -45,7 +46,8 @@ annotate_test_failures() {
     python3 -I - android/app/build/test-results/testDebugUnitTest \
         android/audio/build/test-results/testDebugUnitTest \
         android/mirror/build/test-results/testDebugUnitTest \
-        android/display/build/test-results/testDebugUnitTest <<'PY' || true
+        android/display/build/test-results/testDebugUnitTest \
+        android/clipboard/build/test-results/testDebugUnitTest <<'PY' || true
 import glob, os, sys, xml.etree.ElementTree as ET
 n = 0
 for f in sorted(f for d in sys.argv[1:] for f in glob.glob(os.path.join(d, "*.xml"))):
@@ -151,7 +153,7 @@ annotate notice "release APK" "unsigned, built twice (the second at another path
 gradle_run apk 1 assembleDebug
 # the ADB helpers: each one's tests, its jar built twice from clean and
 # compared (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md)
-for helper in audio mirror display; do
+for helper in audio mirror display clipboard; do
     bash scripts/ci/build_helper.sh "$helper" "${RUNNER_TEMP:-build}/$helper"
 done
 gradle_run lint 0 lintDebug
@@ -225,7 +227,8 @@ python3 -I scripts/ci/check_app_dex.py "$RELEASE_UNSIGNED"
 python3 -I scripts/ci/check_helpers_in_apk.py "$APK" "$RELEASE_UNSIGNED" \
     "${RUNNER_TEMP:-build}/audio/axross-adb-audio-$VERSION.jar" \
     "${RUNNER_TEMP:-build}/mirror/axross-adb-mirror-$VERSION.jar" \
-    "${RUNNER_TEMP:-build}/display/axross-adb-display-$VERSION.jar"
+    "${RUNNER_TEMP:-build}/display/axross-adb-display-$VERSION.jar" \
+    "${RUNNER_TEMP:-build}/clipboard/axross-adb-clipboard-$VERSION.jar"
 
 if [ ! -f "$METADATA" ]; then
     # (the release variant too: the release job resolves it)

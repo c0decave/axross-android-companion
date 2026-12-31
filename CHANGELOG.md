@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Clipboard page** (for axross-android-buddy): the computer can put a picture on the phone's clipboard (the
+  switch "Let the computer set the clipboard"), and read one up to 20 MB.
+- A new helper, axross-adb-clipboard: the computer reads and watches the clipboard over ADB without any window on
+  the phone coming to the front. Not tried on a real phone yet.
+
+For developers: capability `clipboard.image` (`clipboard.set_image`, `clipboard.get`'s `max_image`,
+`clipboard.set`'s `sensitive`), docs/PROTOCOL.md section 12, docs/ADB-CLIPBOARD.md.
+
 ## 0.5.0 - 2026-12-30
 
 New in this version:

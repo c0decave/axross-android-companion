@@ -38,7 +38,7 @@ list: the [README's quickstart](../README.md#quickstart).
 
 - **Assets**: `axross-android-companion-<version>.apk`,
   `axross-adb-audio-<version>.jar`, `axross-adb-mirror-<version>.jar`,
-  `axross-adb-display-<version>.jar`, `SHA256SUMS` (with provenance
+  `axross-adb-display-<version>.jar`, `axross-adb-clipboard-<version>.jar`, `SHA256SUMS` (with provenance
   attestations) and `SHA256SUMS.sig` (Ed25519, by the companion release key
   pinned in [security/release-keys.txt](../security/release-keys.txt)).
 - **Updates come from the computer.** The companion never fetches

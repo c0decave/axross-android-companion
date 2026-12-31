@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- axross-adb-display: not an app. It is built as one only to get its
+     classes.dex, which the computer starts with app_process over ADB
+     (docs/ADB-DISPLAY.md). No permission, no component, no resource. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:allowBackup="false" android:hasCode="true" />
+
+</manifest>

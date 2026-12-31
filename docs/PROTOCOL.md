@@ -1389,6 +1389,33 @@ earlier read still waits for a slow app's provider (`busy`): each read
 has its own answer, so a late one never answers a later request; a
 picture's stream is closed at its 3 s deadline.
 
+### The Clipboard page (capability `clipboard.image`)
+
+Additive; `hello`'s `"revision"` stays 5. A client uses these only when the
+capability is there; without it `clipboard.set` and `clipboard.get` are as
+above and no picture can be set.
+
+- `clipboard.set` takes `sensitive` (boolean, default true): false leaves
+  the text unmarked (a text the user sends is not a password by itself).
+- `clipboard.get` takes `max_image` (0..20971520): the largest picture
+  wanted, instead of 8 MiB. With it, a larger picture answers
+  `{"kind": "too_large", "what": "image"}` instead of `none`. A text cut at
+  100000 units has `"truncated": true`.
+- `clipboard.set_image` `{"parts": [{"blob", "size"}, ...] (1..3), "mime":
+  "image/png"|"image/jpeg"|"image/gif"|"image/webp"}` → `{}` (the
+  `clipboard` switch; counted with `clipboard.set`: `rate_limited`). The
+  client sends the picture first as blobs (section 2; each at most
+  `max_blob_in`), in all at most 20 MiB (`too_large`); the bytes must begin
+  as their type does (`bad_request`, field `mime`). The companion keeps it
+  as the one file of its own content provider (`<package>.clipimage`, not
+  exported: the app that pastes is granted that one address by Android) and
+  puts its address on the clipboard. The file goes with the next
+  `clipboard.set_image`, `clipboard.set`, `clipboard.clear`, or when the
+  switch is turned off.
+
+Reading and watching without the app in front, for a computer that is the
+phone's ADB shell, is axross-adb-clipboard ([ADB-CLIPBOARD.md](ADB-CLIPBOARD.md)).
+
 ### The notification mirror
 
 - `notifications.list` `{}` → `{"notifications": [Notification, ...]}`;

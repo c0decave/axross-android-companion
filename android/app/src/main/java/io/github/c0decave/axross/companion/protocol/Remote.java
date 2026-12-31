@@ -101,6 +101,8 @@ public final class Remote {
          * Null: any.
          */
         public final String field;
+        /** clipboard.set: marked sensitive on the phone (the default). */
+        public boolean sensitive = true;
 
         TextInput(String text, boolean append) {
             this(text, append, null);
@@ -162,7 +164,9 @@ public final class Remote {
             case "input.global":
                 return new Global(p.reqEnum("action", GLOBAL_ACTIONS.toArray(new String[0])));
             case "clipboard.set":
-                return new TextInput(text(p, MAX_CLIPBOARD), false);
+                TextInput clip = new TextInput(text(p, MAX_CLIPBOARD), false);
+                clip.sensitive = p.optBool("sensitive", true);
+                return clip;
             case "input.text": {
                 String text = p.reqString("text", 1, MAX_INPUT_TEXT);
                 for (int i = 0; i < text.length(); i++) {

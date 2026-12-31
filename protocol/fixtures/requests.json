@@ -2260,6 +2260,171 @@
       "field": "text"
     },
     {
+      "name": "clipboard.set not sensitive",
+      "method": "clipboard.set",
+      "params": {
+        "text": "a",
+        "sensitive": false
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "clipboard.set sensitive not a boolean",
+      "method": "clipboard.set",
+      "params": {
+        "text": "a",
+        "sensitive": "no"
+      },
+      "expect": "bad_request",
+      "field": "sensitive"
+    },
+    {
+      "name": "clipboard.get with a picture limit",
+      "method": "clipboard.get",
+      "params": {
+        "max_image": 20971520
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "clipboard.get picture limit too high",
+      "method": "clipboard.get",
+      "params": {
+        "max_image": 20971521
+      },
+      "expect": "bad_request",
+      "field": "max_image"
+    },
+    {
+      "name": "clipboard.set_image",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8
+          }
+        ],
+        "mime": "image/png"
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "clipboard.set_image in three parts",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8388608
+          },
+          {
+            "blob": 2,
+            "size": 8388608
+          },
+          {
+            "blob": 3,
+            "size": 4194304
+          }
+        ],
+        "mime": "image/jpeg"
+      },
+      "expect": "ok"
+    },
+    {
+      "name": "clipboard.set_image too big",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8388608
+          },
+          {
+            "blob": 2,
+            "size": 8388608
+          },
+          {
+            "blob": 3,
+            "size": 4194305
+          }
+        ],
+        "mime": "image/jpeg"
+      },
+      "expect": "too_large"
+    },
+    {
+      "name": "clipboard.set_image four parts",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8
+          },
+          {
+            "blob": 1,
+            "size": 8
+          },
+          {
+            "blob": 1,
+            "size": 8
+          },
+          {
+            "blob": 1,
+            "size": 8
+          }
+        ],
+        "mime": "image/png"
+      },
+      "expect": "bad_request",
+      "field": "parts"
+    },
+    {
+      "name": "clipboard.set_image a blob twice",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8
+          },
+          {
+            "blob": 1,
+            "size": 8
+          }
+        ],
+        "mime": "image/png"
+      },
+      "expect": "bad_request",
+      "field": "parts"
+    },
+    {
+      "name": "clipboard.set_image no part",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [],
+        "mime": "image/png"
+      },
+      "expect": "bad_request",
+      "field": "parts"
+    },
+    {
+      "name": "clipboard.set_image not a picture type",
+      "method": "clipboard.set_image",
+      "params": {
+        "parts": [
+          {
+            "blob": 1,
+            "size": 8
+          }
+        ],
+        "mime": "text/html"
+      },
+      "expect": "bad_request",
+      "field": "mime"
+    },
+    {
       "name": "relay.enable with only the version",
       "method": "relay.enable",
       "params": {

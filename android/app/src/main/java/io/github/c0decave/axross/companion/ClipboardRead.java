@@ -30,6 +30,11 @@ final class ClipboardRead {
         /** Marked sensitive on the phone: its content is not taken at all. */
         final boolean sensitive;
 
+        /** A picture over the limit asked for (nothing of it kept). */
+        boolean tooLarge;
+        /** The text was cut at {@link #MAX_TEXT}. */
+        boolean truncated;
+
         Clip(String text, byte[] image, String mime) {
             this(text, image, mime, false);
         }
@@ -55,6 +60,11 @@ final class ClipboardRead {
     private static final class Pending {
         final CountDownLatch latch = new CountDownLatch(1);
         Clip result;
+        final int maxImage;
+
+        Pending(int maxImage) {
+            this.maxImage = maxImage;
+        }
     }
 
     private static final Object LOCK = new Object();
@@ -66,8 +76,8 @@ final class ClipboardRead {
     }
 
     /** Waits up to {@code ms} for the activity's read (one at a time). */
-    static Clip await(long ms) throws RequestException, InterruptedException {
-        Pending mine = new Pending();
+    static Clip await(long ms, int maxImage) throws RequestException, InterruptedException {
+        Pending mine = new Pending(maxImage);
         synchronized (LOCK) {
             if (waiting != null) {
                 throw new RequestException(ErrorCode.BUSY, "the clipboard is being read already");
@@ -119,7 +129,7 @@ final class ClipboardRead {
                 return;
             }
             Thread t = new Thread(() -> {
-                Clip clip = read(app, data);
+                Clip clip = read(app, data, forRead.maxImage);
                 synchronized (LOCK) {
                     // (only the read it was started for; given up: dropped)
                     if (waiting == forRead) {
@@ -154,7 +164,7 @@ final class ClipboardRead {
         return ClipSource.refused(uri.getAuthority());
     }
 
-    private static Clip read(Context c, ClipData data) {
+    private static Clip read(Context c, ClipData data, int maxImage) {
         if (data == null || data.getItemCount() == 0) {
             return new Clip(null, null, null);
         }
@@ -173,7 +183,12 @@ final class ClipboardRead {
             for (int i = 0; i < d.getMimeTypeCount(); i++) {
                 String mime = d.getMimeType(i);
                 if (mime != null && mime.startsWith("image/")) {
-                    byte[] b = bytes(c, uri);
+                    byte[] b = bytes(c, uri, maxImage);
+                    if (b != null && b.length > maxImage) {
+                        Clip large = new Clip(null, null, null);
+                        large.tooLarge = true;
+                        return large;
+                    }
                     return b == null ? new Clip(null, null, null) : new Clip(null, b, mime);
                 }
             }
@@ -184,15 +199,18 @@ final class ClipboardRead {
             return new Clip(null, null, null);
         }
         String s = t.length() > MAX_TEXT ? Messenger.cut(t, MAX_TEXT) : t.toString();
-        return new Clip(s, null, null);
+        Clip clip = new Clip(s, null, null);
+        clip.truncated = t.length() > MAX_TEXT;
+        return clip;
     }
 
     /**
-     * An image's bytes (at most Messenger.MAX_CLIP_IMAGE), or null. At the
+     * An image's bytes - more than {@code max} of them only as far as to
+     * tell so - or null. At the
      * deadline the stream is closed from a timer, so a read() blocked in a
      * slow provider ends too (N5-L5).
      */
-    private static byte[] bytes(Context c, Uri uri) {
+    private static byte[] bytes(Context c, Uri uri, int max) {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) {
                 return null;
@@ -212,7 +230,7 @@ final class ClipboardRead {
             timer.setDaemon(true);
             timer.start();
             try {
-                return readAll(in);
+                return readAll(in, max);
             } finally {
                 timer.interrupt();
             }
@@ -221,7 +239,7 @@ final class ClipboardRead {
         }
     }
 
-    private static byte[] readAll(InputStream in) throws java.io.IOException {
+    private static byte[] readAll(InputStream in, int max) throws java.io.IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[64 * 1024];
         int n;
@@ -230,10 +248,10 @@ final class ClipboardRead {
             if (android.os.SystemClock.elapsedRealtime() > until) {
                 return null;
             }
-            if (out.size() + n > Messenger.MAX_CLIP_IMAGE) {
-                return null;
-            }
             out.write(buf, 0, n);
+            if (out.size() > max) {
+                break;
+            }
         }
         return out.toByteArray();
     }

@@ -6,7 +6,7 @@
 Always, from the sources:
 
 - android/app/build.gradle.kts compiles each helper's sources into the app
-  (audio, mirror, display) and keeps minify off (R8 would drop classes
+  (audio, mirror, display, clipboard) and keeps minify off (R8 would drop classes
   nothing in the app calls);
 - the helpers' manifests declare no component and no permission (they are
   not merged into the app; this keeps it so should that change).
@@ -15,7 +15,7 @@ For each APK or jar given, from its compiled dex - what each class's and
 each method's code actually refers to (scripts/ci/dexrefs.py), not names in
 the sources:
 
-- no helper class (io.github.c0decave.axross.{audio,mirror,display})
+- no helper class (io.github.c0decave.axross.{audio,mirror,display,clipboard})
   refers to a network API: java.net, javax.net, java.nio.channels,
   android.net other than the local sockets, the platform's HTTP stacks,
   android.webkit, DownloadManager, a media source set by URL - as a type,
@@ -54,13 +54,14 @@ import dexrefs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 ANDROID = ROOT / "android"
-HELPERS = ("audio", "mirror", "display")
+HELPERS = ("audio", "mirror", "display", "clipboard")
 PACKAGE = "io/github/c0decave/axross/"
 HELPER_PREFIXES = tuple(f"L{PACKAGE}{h}/" for h in HELPERS)
 ENTRY = {
     "audio": ["Main"],
     "mirror": ["Main"],
     "display": ["Main", "Guard"],
+    "clipboard": ["Main"],
 }
 NETWORK_TYPES = (
     "Ljava/net/", "Ljavax/net/", "Ljava/nio/channels/", "Landroid/net/",
@@ -74,6 +75,8 @@ LOCAL_SOCKETS = {
     "Landroid/net/LocalSocketAddress;",
     "Landroid/net/LocalSocketAddress$Namespace;",
     "Landroid/net/Credentials;",
+    # (a value type, no network: a clip's address, axross-adb-clipboard)
+    "Landroid/net/Uri;",
 }
 # a media source given by a URL: the player or extractor fetches it
 NETWORK_MEMBERS = (
@@ -82,7 +85,7 @@ NETWORK_MEMBERS = (
     "Landroid/media/MediaMetadataRetriever;->setDataSource",
 )
 NETWORK_STRINGS = re.compile(
-    r"java[./]net[./]|javax[./]net[./]|java[./]nio[./]channels|android[./]net[./](?!Local|Credentials)"
+    r"java[./]net[./]|javax[./]net[./]|java[./]nio[./]channels|android[./]net[./](?!Local|Credentials|Uri\b)"
     r"|okhttp|android[./]webkit|DownloadManager|android\.intent\.action\.VIEW|\b(https?|ftp)://")
 # starting a process: ProcessBuilder, Runtime.exec, Os.exec*
 PROCESS_TYPES = ("Ljava/lang/ProcessBuilder",)

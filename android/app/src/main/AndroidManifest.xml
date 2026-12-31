@@ -268,5 +268,14 @@
                 <data android:scheme="mmsto" />
             </intent-filter>
         </activity>
+        <!-- The picture the computer put on the clipboard (clipboard.set_image): the
+             clipboard holds its content:// address, Android grants the app that pastes
+             it a read of that one address. Exported to nobody, read only. -->
+        <provider
+            android:name=".ClipImageProvider"
+            android:authorities="${applicationId}.clipimage"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
     </application>
 </manifest>

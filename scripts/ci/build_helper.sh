@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # One ADB helper's release jar, reproducibly - axross-adb-audio,
-# axross-adb-mirror or axross-adb-display (docs/ADB-AUDIO.md,
-# ADB-MIRROR.md, ADB-DISPLAY.md):
+# axross-adb-mirror, axross-adb-display or axross-adb-clipboard
+# (docs/ADB-AUDIO.md, ADB-MIRROR.md, ADB-DISPLAY.md, ADB-CLIPBOARD.md):
 #
-#   bash scripts/ci/build_helper.sh NAME [OUTDIR]    (NAME: audio, mirror or
-#                                                     display; default OUTDIR:
+#   bash scripts/ci/build_helper.sh NAME [OUTDIR]    (NAME: audio, mirror,
+#                                                     display or clipboard; default OUTDIR:
 #                                                     build/NAME)
 #
 # - android/NAME's Main.VERSION must be android/gradle.properties'
@@ -18,12 +18,12 @@
 #   notice annotation: logs may be out of reach).
 #
 # build.sh (ci.yml) and release.yml call it (build_audio.sh,
-# build_mirror.sh and build_display.sh are this with their NAME); a new
+# build_mirror.sh, build_display.sh and build_clipboard.sh are this with their NAME); a new
 # helper is a module under android/ with a Main.VERSION, its NAME in HELPERS
 # below, in build.sh's loop and in release.yml's helper matrix and file list.
 set -euo pipefail
 
-HELPERS="audio mirror display"
+HELPERS="audio mirror display clipboard"
 NAME=${1:?usage: build_helper.sh NAME [OUTDIR] - NAME one of: $HELPERS}
 case " $HELPERS " in
     *" $NAME "*) ;;

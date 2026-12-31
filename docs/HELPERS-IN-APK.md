@@ -8,6 +8,7 @@ that axross-android-buddy starts with `app_process` as the shell:
 | axross-adb-audio | `io.github.c0decave.axross.audio.Main` | the phone's sound on the computer | [ADB-AUDIO.md](ADB-AUDIO.md) |
 | axross-adb-mirror | `io.github.c0decave.axross.mirror.Main` | the fast screen mirror, camera, app window, HID | [ADB-MIRROR.md](ADB-MIRROR.md) |
 | axross-adb-display | `io.github.c0decave.axross.display.Main` (and its `Guard`) | the screen off while it is mirrored | [ADB-DISPLAY.md](ADB-DISPLAY.md) |
+| axross-adb-clipboard | `io.github.c0decave.axross.clipboard.Main` | the computer's Clipboard page: read, watch, set text | [ADB-CLIPBOARD.md](ADB-CLIPBOARD.md) |
 
 A phone with the companion installed then needs no jar pushed: the buddy
 starts the helper from the installed APK. Without the companion (or with an

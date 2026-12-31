@@ -85,6 +85,60 @@ public final class Messenger {
         }
     }
 
+    /** clipboard.get: the largest picture wanted (-1: not said, the old limit). */
+    public static final class ClipGet {
+        public final int maxImage;
+
+        ClipGet(int maxImage) {
+            this.maxImage = maxImage;
+        }
+    }
+
+    /** clipboard.set_image: the client's blobs and the picture's type. */
+    public static final class ClipSet {
+        public final long[] blobs;
+        public final long[] sizes;
+        public final String mime;
+
+        ClipSet(long[] blobs, long[] sizes, String mime) {
+            this.blobs = blobs;
+            this.sizes = sizes;
+            this.mime = mime;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ClipSet clipSet(Params p) throws RequestException {
+        java.util.List<Object> parts = p.reqList("parts", 1, ClipImage.MAX_PARTS);
+        long[] blobs = new long[parts.size()];
+        long[] sizes = new long[parts.size()];
+        long total = 0;
+        for (int i = 0; i < blobs.length; i++) {
+            Object o = parts.get(i);
+            if (!(o instanceof java.util.Map)) {
+                throw RequestException.bad("parts", "a part must be an object");
+            }
+            Params part = new Params((java.util.Map<String, Object>) o);
+            blobs[i] = part.reqId("blob");
+            sizes[i] = part.reqLong("size", 1, Protocol.MAX_BLOB_IN);
+            total += sizes[i];
+            for (int j = 0; j < i; j++) {
+                if (blobs[j] == blobs[i]) {
+                    throw RequestException.bad("parts", "a blob twice");
+                }
+            }
+        }
+        if (total > ClipImage.MAX_BYTES) {
+            throw new RequestException(ErrorCode.TOO_LARGE, "the picture is larger than 20 MiB",
+                    Json.obj("max", (long) ClipImage.MAX_BYTES));
+        }
+        String mime = p.reqString("mime", 1, 20);
+        if (ClipImage.extension(mime) == null) {
+            throw RequestException.bad("mime", "not a picture type this takes");
+        }
+        return new ClipSet(blobs, sizes, mime);
+    }
+
     /** Whether the method is one of revision 4's. */
     public static boolean handles(String method) {
         switch (method) {
@@ -95,6 +149,7 @@ public final class Messenger {
             case "window.foreground":
             case "clipboard.get":
             case "clipboard.clear":
+            case "clipboard.set_image":
             case "screen.keep_awake":
             case "notifications.list":
             case "notification.open":
@@ -118,6 +173,7 @@ public final class Messenger {
             case "clipboard.get":
                 return "clipboard_read";
             case "clipboard.clear":
+            case "clipboard.set_image":
                 return "clipboard";
             case "screen.keep_awake":
                 return "keep_awake";
@@ -145,7 +201,12 @@ public final class Messenger {
         switch (method) {
             case "input.focus":
             case "window.foreground":
+                return Requests.NONE;
             case "clipboard.get":
+                // (-1: the request of before capability clipboard.image)
+                return new ClipGet((int) p.optLong("max_image", -1, 0, ClipImage.MAX_BYTES));
+            case "clipboard.set_image":
+                return clipSet(p);
             case "clipboard.clear":
             case "notifications.list":
                 return Requests.NONE;

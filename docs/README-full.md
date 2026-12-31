@@ -122,6 +122,7 @@ Three helpers are **not part of the app**: axross-android-buddy runs them with
 | `axross-adb-audio` | "Phone audio here": the phone's sound on the computer during the live view. No microphone, no calls, nothing kept | [ADB-AUDIO.md](ADB-AUDIO.md) |
 | `axross-adb-mirror` | the buddy's **fast mode**: the screen as H.264 at up to 60 pictures a second, input through InputManager; also a camera view (Android 12+), one app on a display of its own (Android 10+), keyboard and gamepad as HID devices via `/dev/uhid` | [ADB-MIRROR.md](ADB-MIRROR.md) |
 | `axross-adb-display` | turns the phone's own display off while mirrored, and on again, also when the computer or the cable goes | [ADB-DISPLAY.md](ADB-DISPLAY.md) |
+| `axross-adb-clipboard` | the clipboard read, watched and set over ADB, no window on the phone | [ADB-CLIPBOARD.md](ADB-CLIPBOARD.md) |
 
 - **Each one**: a release asset, built twice from clean in CI (the same
   bytes) and pinned by SHA-256 in the buddy; deletes its jar at its start,

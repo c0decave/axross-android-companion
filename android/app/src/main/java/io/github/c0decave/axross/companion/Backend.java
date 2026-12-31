@@ -537,6 +537,7 @@ final class Backend implements Session.Handler {
             }
             case "clipboard.clear":
                 clearClipboard();
+                ClipImageProvider.forget(service);
                 call.ok(Json.obj());
                 return;
             case "screen.keep_awake":
@@ -558,19 +559,38 @@ final class Backend implements Session.Handler {
                 }
                 return;
             }
+            case "clipboard.set_image": {
+                clipboardBudget(session);
+                io.github.c0decave.axross.companion.protocol.Messenger.ClipSet set =
+                        (io.github.c0decave.axross.companion.protocol.Messenger.ClipSet) call.value;
+                byte[][] parts = new byte[set.blobs.length][];
+                for (int i = 0; i < parts.length; i++) {
+                    parts[i] = session.takeBlob(set.blobs[i], set.sizes[i]);
+                }
+                byte[] picture = io.github.c0decave.axross.companion.protocol.ClipImage.join(parts, set.mime);
+                android.net.Uri uri = ClipImageProvider.put(service, picture, set.mime);
+                setClip(android.content.ClipData.newUri(service.getContentResolver(), "axross", uri), false);
+                call.ok(Json.obj());
+                return;
+            }
             case "clipboard.get": {
-                ClipboardRead.Clip c = ClipboardRead.await(5_000);
+                int max = ((io.github.c0decave.axross.companion.protocol.Messenger.ClipGet) call.value).maxImage;
+                ClipboardRead.Clip c = ClipboardRead.await(5_000,
+                        max < 0 ? io.github.c0decave.axross.companion.protocol.Messenger.MAX_CLIP_IMAGE : max);
                 Notes.clipboardRead(service);
                 if (c != null && c.sensitive) {
                     // (marked sensitive on the phone - a password manager's
                     // copy: never sent - review 4, N4-L2)
                     call.ok(Json.obj("kind", "sensitive"));
+                } else if (c != null && c.tooLarge && max >= 0) {
+                    call.ok(Json.obj("kind", "too_large", "what", "image"));
                 } else if (c == null || (c.text == null && c.image == null)) {
                     call.ok(Json.obj("kind", "none"));
                 } else if (c.image != null) {
                     call.okWithBlob(c.image, c.mime, "image", Json.obj("kind", "image"));
                 } else {
-                    call.ok(Json.obj("kind", "text", "text", c.text));
+                    call.ok(c.truncated ? Json.obj("kind", "text", "text", c.text, "truncated", true)
+                            : Json.obj("kind", "text", "text", c.text));
                 }
                 return;
             }
@@ -683,15 +703,10 @@ final class Backend implements Session.Handler {
                 break;
         }
         if ("clipboard.set".equals(method)) {
-            // (rate-limited as input, on a budget of its own)
-            long wait = clipboardLimits.computeIfAbsent(session.number,
-                    n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime, Remote.CLIPBOARD_PER_SECOND))
-                    .tryAcquire();
-            if (wait > 0) {
-                throw new RequestException(ErrorCode.RATE_LIMITED, "too many clipboard requests",
-                        Json.obj("retry_after_ms", wait));
-            }
-            setClipboard(((Remote.TextInput) call.value).text);
+            clipboardBudget(session);
+            Remote.TextInput text = (Remote.TextInput) call.value;
+            setClip(android.content.ClipData.newPlainText("axross", text.text), text.sensitive);
+            ClipImageProvider.forget(service);
             call.ok(Json.obj());
             return;
         }
@@ -729,12 +744,23 @@ final class Backend implements Session.Handler {
         call.ok(Json.obj());
     }
 
+    /** Setting the clipboard is rate-limited as input, on a budget of its own. */
+    private void clipboardBudget(Session session) throws RequestException {
+        long wait = clipboardLimits.computeIfAbsent(session.number,
+                n -> new Remote.InputLimiter(android.os.SystemClock::elapsedRealtime, Remote.CLIPBOARD_PER_SECOND))
+                .tryAcquire();
+        if (wait > 0) {
+            throw new RequestException(ErrorCode.RATE_LIMITED, "too many clipboard requests",
+                    Json.obj("retry_after_ms", wait));
+        }
+    }
+
     /**
      * The phone's clipboard, from the computer (revision 3, the "clipboard"
      * switch). Marked sensitive so Android's own preview does not show it;
      * set on the main thread, answered once it is set.
      */
-    private void setClipboard(String text) throws Exception {
+    private void setClip(android.content.ClipData clip, boolean sensitive) throws Exception {
         // one state, changed only by compare-and-set (buddy review 3, C6):
         // the main thread claims it before setting, the waiter gives up
         // only while nothing was claimed - so "could not be set" is never
@@ -754,8 +780,7 @@ final class Backend implements Session.Handler {
             boolean ok = false;
             try {
                 android.content.ClipboardManager cm = service.getSystemService(android.content.ClipboardManager.class);
-                android.content.ClipData clip = android.content.ClipData.newPlainText("axross", text);
-                if (Build.VERSION.SDK_INT >= 33) {
+                if (sensitive && Build.VERSION.SDK_INT >= 33) {
                     android.os.PersistableBundle extras = new android.os.PersistableBundle();
                     extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
                     clip.getDescription().setExtras(extras);

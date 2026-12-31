@@ -87,7 +87,11 @@ public final class Protocol {
             "calls.list",
             // revision 5, companion 0.3.1: an MMS picture made small; a
             // conversation opened on the phone's screen
-            "mms.thumbnail", "thread.open"));
+            "mms.thumbnail", "thread.open",
+            // the Clipboard page: a picture set on the phone, a larger one
+            // read, a set text not marked sensitive (clipboard.set_image,
+            // max_image, sensitive)
+            "clipboard.image"));
 
     /**
      * The phone-side switches of revision 3, all off until the phone's user

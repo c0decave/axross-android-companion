@@ -358,6 +358,17 @@ itself returned).
   as the default SMS app, still has to store the sent message itself. The
   tokens are kept in memory while the service runs.
 
+## axross-adb-clipboard (the computer's Clipboard page)
+
+Run over ADB as the shell, which may read the clipboard anyway: it asks no
+companion switch (the switches guard what the companion does). No socket, no
+file, nothing logged; it sends a clip only when asked, a clip marked
+sensitive only when the computer names that one clip, and never opens a
+clip's address into messages, contacts, call log or the companion's private
+providers ([ADB-CLIPBOARD.md](ADB-CLIPBOARD.md)). The companion's own
+addition is one content provider, not exported, that serves the picture the
+computer put on the clipboard.
+
 ## axross-adb-display (the screen off while mirrored)
 
 A helper run with `app_process` as the shell, not part of the app

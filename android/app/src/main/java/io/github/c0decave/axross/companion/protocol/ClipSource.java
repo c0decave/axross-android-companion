@@ -25,6 +25,12 @@ public final class ClipSource {
         if (a.isEmpty()) {
             return true;
         }
+        // the one provider of the companion's that serves the picture the computer sent
+        // (ClipImageProvider): reading it back is reading the computer's own picture
+        if (a.equals("io.github.c0decave.axross.companion.clipimage")
+                || a.equals("io.github.c0decave.axross.companion.debug.clipimage")) {
+            return false;
+        }
         return a.startsWith("io.github.c0decave.axross.companion")
                 || a.equals("sms") || a.equals("mms") || a.equals("mms-sms") || a.equals("mms-sms-v2")
                 || a.equals("sms-changes") || a.equals("rcs")

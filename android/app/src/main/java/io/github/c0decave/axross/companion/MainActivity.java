@@ -182,6 +182,9 @@ public final class MainActivity extends Activity {
         clipboardSwitch.setOnCheckedChangeListener((b, on) -> {
             if (!refreshing) {
                 OptIns.set(this, OptIns.CLIPBOARD, on);
+                if (!on) {
+                    ClipImageProvider.forget(this);
+                }
             }
         });
         box.addView(clipboardSwitch);

@@ -35,7 +35,7 @@ public class MessengerTest {
         // (input.focus is revision 4's although it starts with "input.")
         assertSame(Requests.NONE, parse("input.focus"));
         assertSame(Requests.NONE, parse("window.foreground"));
-        assertSame(Requests.NONE, parse("clipboard.get"));
+        assertEquals(-1, ((Messenger.ClipGet) parse("clipboard.get")).maxImage);
         assertSame(Requests.NONE, parse("notifications.list"));
         assertEquals(KEY, ((Messenger.Key) parse("notification.open", "key", KEY)).key);
         Messenger.Reply r = (Messenger.Reply) parse("notification.reply", "key", KEY, "text", "Bin gleich da 👍");

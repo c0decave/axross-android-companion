@@ -82,7 +82,7 @@ android {
         // licenses/NOTICE in the APK).
         getByName("main").assets.srcDir(layout.buildDirectory.dir("licenses").get().asFile)
         // The ADB helpers' code - axross-adb-audio, axross-adb-mirror,
-        // axross-adb-display - compiled into the app's dex too
+        // axross-adb-display, axross-adb-clipboard - compiled into the app's dex too
         // (docs/HELPERS-IN-APK.md): the computer runs it from the installed
         // APK with app_process as the shell. The app itself never calls it
         // (scripts/ci/check_helpers_in_apk.py), and it adds no component,
@@ -92,6 +92,7 @@ android {
             File(rootProject.projectDir, "audio/src/main/java"),
             File(rootProject.projectDir, "mirror/src/main/java"),
             File(rootProject.projectDir, "display/src/main/java"),
+            File(rootProject.projectDir, "clipboard/src/main/java"),
         )
     }
 

@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dexrefs  # noqa: E402
 
 PACKAGE = "io/github/c0decave/axross/"
-HELPER_PREFIXES = tuple(f"L{PACKAGE}{h}/" for h in ("audio", "mirror", "display"))
+HELPER_PREFIXES = tuple(f"L{PACKAGE}{h}/" for h in ("audio", "mirror", "display", "clipboard"))
 CONNECTOR = f"L{PACKAGE}companion/relay/LoopbackConnector"
 # and what it may not call even of those: a name lookup, a bind
 CONNECTOR_MEMBERS_NOT = re.compile(
