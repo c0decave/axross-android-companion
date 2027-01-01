@@ -139,7 +139,7 @@ jobs:
   # The ADB clipboard helper on a real Android (docs/ADB-CLIPBOARD.md):
   # the built jar started as the shell, as the buddy starts it, and the
   # companion as the one who else changes the clipboard
-  # (scripts/ci/clipboard_helper_test.py). Android 14 and 16 must pass;
+  # (scripts/ci/clipboard_helper_test.py). Android 11, 14 and 16 must pass;
   # Android 8.0 is reported.
   clipboard:
     needs: build
@@ -153,6 +153,9 @@ jobs:
           - api: 26
             target: default
             required: false
+          - api: 30
+            target: default
+            required: true
           - api: 34
             target: default
             required: true

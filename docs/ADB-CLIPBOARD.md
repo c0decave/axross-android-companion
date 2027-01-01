@@ -28,8 +28,14 @@ arguments filled by their types (`HiddenArgs`, unit-tested).
 Android 8-16. Only the owner's clipboard (user 0). Not tried on a phone
 for this text: the versions' behaviour is from Android's sources and
 documentation, the parts in plain Java are unit-tested, and CI runs the
-built jar in an emulator (Android 14 and 16 must pass, 8.0 is reported;
-`scripts/ci/clipboard_helper_test.py`).
+built jar in an emulator (Android 11, 14 and 16 must pass, 8.0 is
+reported; `scripts/ci/clipboard_helper_test.py`).
+
+**Known limit on Android 8.0:** a picture on the clipboard may not be
+readable: the picture the companion itself put there answered
+`CLIP <stamp> unreadable` in CI's emulator (API 26). Text, watching, the
+sensitive mark and setting work there. The cause is not known; 8.1, 9 and
+10 are not tried.
 
 ## Start
 
