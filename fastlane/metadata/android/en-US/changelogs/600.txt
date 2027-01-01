@@ -1,0 +1,4 @@
+* The computer can put a picture on the phone's clipboard (behind the clipboard switch) and read one up to 20 MB.
+* New helper for axross-android-buddy: the clipboard read and watched over ADB, no window on the phone.
+* Android 8.0: a copied picture may not be readable by the computer.
+* Not yet tried on a real phone.

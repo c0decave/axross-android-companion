@@ -54,7 +54,7 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
   that the current version has its changelog.
 - **No screenshots yet** (`images/phoneScreenshots/`): proposal below.
 - **Versions**: `companion.version` in `android/gradle.properties`;
-  `versionCode` = major * 10000 + minor * 100 + patch (0.5.0 is 500),
+  `versionCode` = major * 10000 + minor * 100 + patch (0.6.0 is 600),
   written out as `companion.versionCode` beside it for F-Droid's
   `checkupdates` (the build and `scripts/check_pins.py` fail when the two
   disagree). Tags are `vX.Y.Z`.
@@ -62,8 +62,8 @@ gradle -p android testDebugUnitTest      # JVM unit tests (app and helpers): no 
 
   ```yaml
   Builds:
-    - versionName: 0.5.0
-      versionCode: 500
+    - versionName: 0.6.0
+      versionCode: 600
       commit: <the tag's full commit hash>
       subdir: android/app
       gradle:

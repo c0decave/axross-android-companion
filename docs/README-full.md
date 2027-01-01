@@ -24,7 +24,7 @@ essentials; the linked topic file has the details.
 
 | | |
 |---|---|
-| Version | 0.5.0, protocol 2, revision 5, plus the capabilities `auth.key` and `relay` |
+| Version | 0.6.0, protocol 2, revision 5, plus the capabilities `auth.key` and `relay` |
 | Tested | JVM unit tests; emulators Android 14 (required) and 8.0; not yet a real phone ([What is verified](#what-is-verified)) |
 | Code | Java only, no library in the APK |
 | Android | minSdk 26 (Android 8.0), targetSdk 36 |
@@ -114,7 +114,7 @@ Full rules and where each is enforced: [SECURITY.md](SECURITY.md).
 
 ## The ADB helpers
 
-Three helpers are **not part of the app**: axross-android-buddy runs them with
+Four helpers are **not part of the app**: axross-android-buddy runs them with
 `app_process` as the shell, only when its user chooses the feature.
 
 | Helper | What for | Details |

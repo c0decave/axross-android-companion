@@ -70,8 +70,8 @@ python3 scripts/sign_release.py self-test                                  # nee
    `vX.Y.Z` and push the tag.
 2. **CI draft**: `release.yml` runs the whole CI, then:
    - builds, signs and verifies the APK (and that it asks for no network permission but INTERNET, which is held to the relay's loopback connect);
-   - builds the three helpers' jars (`scripts/ci/build_helper.sh`), each twice from clean, the same bytes;
-   - writes `SHA256SUMS` over the APK and the three jars only, first line
+   - builds the four helpers' jars (`scripts/ci/build_helper.sh`), each twice from clean, the same bytes;
+   - writes `SHA256SUMS` over the APK and the four jars only, first line
      `# axross-android-companion X.Y.Z` (its only comment; the buddy and axross
      require it, and `sign_release.py` refuses one without it or with another
      version than the tag);
@@ -83,7 +83,7 @@ python3 scripts/sign_release.py self-test                                  # nee
    afterwards (or publish by hand).
 4. **Pin** the new APK's and jars' SHA-256 in axross-android-buddy
    (`buddy_companion::setup::PINNED`; `PINNED` in `src/audio/helper.rs`,
-   `src/fastmode.rs` and `src/display.rs`) and in axross.
+   `src/fastmode.rs`, `src/display.rs` and `src/clipboard/helper.rs`) and in axross.
 
 ## Checking a release
 

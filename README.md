@@ -5,9 +5,9 @@ and axross-android-buddy install on a phone over ADB. It does what Android does
 not let a computer do over ADB alone: **read** SMS, MMS and contacts reliably,
 **send** SMS, and report new messages as they arrive.
 
-**Status: 0.5.0** (protocol 2, revision 5). Tested on the JVM and in emulators
-(Android 14 and 8.0); not yet run on a real phone - pairing and the adb relay
-included.
+**Status: 0.6.0** (protocol 2, revision 5). Tested on the JVM and in emulators
+(Android 14 and 8.0; the clipboard helper also on 11 and 16); not yet run on a
+real phone - pairing, the adb relay and the clipboard included.
 
 ## Why axross-android-companion
 

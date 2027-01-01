@@ -33,7 +33,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Main {
     /** The helper's version: the companion's (gradle.properties; a unit test checks they agree). */
-    public static final String VERSION = "0.5.0";
+    public static final String VERSION = "0.6.0";
     /** Changes are told at most this often. */
     static final long QUIET_MS = 200;
 
