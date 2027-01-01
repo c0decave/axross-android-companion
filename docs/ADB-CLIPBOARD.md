@@ -27,7 +27,9 @@ arguments filled by their types (`HiddenArgs`, unit-tested).
 
 Android 8-16. Only the owner's clipboard (user 0). Not tried on a phone
 for this text: the versions' behaviour is from Android's sources and
-documentation, the parts in plain Java are unit-tested.
+documentation, the parts in plain Java are unit-tested, and CI runs the
+built jar in an emulator (Android 14 and 16 must pass, 8.0 is reported;
+`scripts/ci/clipboard_helper_test.py`).
 
 ## Start
 
