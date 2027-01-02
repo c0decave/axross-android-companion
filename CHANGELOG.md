@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 - 2027-01-01
+## 0.6.0 - 2027-01-02
 
 New in this version:
 
